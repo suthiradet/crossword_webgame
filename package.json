@@ -1,0 +1,17 @@
+{
+  "name": "crossword_webgame",
+  "version": "1.0.0",
+  "description": "ครอสเวิร์ดคาเฟ่ เกมกระดานต่อคำศัพท์ 3 มิติ เล่นออนไลน์ได้ 2-4 คน",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test",
+    "build:dict": "node tools/build-dict.js"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

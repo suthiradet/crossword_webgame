@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>ครอสเวิร์ดคาเฟ่</title>
+<meta name="claude:search" content="เกมกระดานต่อคำศัพท์ภาษาอังกฤษแบบ 3 มิติ เมนูภาษาไทย ผู้เล่นลากเบี้ยไม้วางบนกระดาน 15x15 บนโต๊ะคาเฟ่ยามเย็น เล่นกับบอท ผลัดกันเล่นเครื่องเดียว หรือเล่นออนไลน์ 2-4 คน มีตัวตรวจคำ นับคะแนน ตัวช่วย และคู่มือ A 3D crossword tile word board game.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="เกมกระดานต่อคำศัพท์ 3 มิติ เล่นออนไลน์กับเพื่อนได้ฟรี ไม่ต้องสมัคร">
+<meta name="theme-color" content="#1c1014">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body data-screen="load">
+<canvas id="table" aria-label="กระดานเกม 3 มิติ"></canvas>
+
+<section id="load"><h1>ครอสเวิร์ดคาเฟ่</h1><p id="loadText">กำลังจัดโต๊ะ…</p><div class="track"><i id="loadBar"></i></div></section>
+
+<main id="home">
+  <h1>ครอสเวิร์ดคาเฟ่</h1>
+  <p class="lead">ต่อคำศัพท์อังกฤษบนกระดานไม้ เล่นกับเพื่อนได้ 2–4 คน</p>
+  <label class="field" for="name">ชื่อที่ให้เพื่อนเห็น<input id="name" maxlength="16" autocomplete="nickname" placeholder="เช่น มะนาว"></label>
+  <div id="invite" hidden><button class="btn main wide" id="goInvite"></button></div>
+  <button class="btn wide" id="goBack" hidden></button>
+  <div class="group" id="online">
+    <button class="btn main wide" id="goQuick">หาคู่เล่นตอนนี้</button>
+    <button class="btn wide" id="goCreate">สร้างห้องชวนเพื่อน</button>
+    <form id="joinForm"><input id="code" maxlength="5" placeholder="รหัสห้อง" aria-label="รหัสห้อง 5 ตัว" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="btn">เข้าห้อง</button></form>
+    <p id="netState" class="small" role="status"></p>
+  </div>
+  <div class="group pair">
+    <button class="btn" id="goBot">เล่นกับบอท</button>
+    <button class="btn" id="goLocal">ผลัดกันเครื่องเดียว</button>
+  </div>
+  <div class="links"><button id="homeGuide">วิธีเล่น</button><button id="homeSound">เสียง</button></div>
+</main>
+
+<main id="lobby" aria-live="polite"></main>
+
+<div id="hud">
+  <div id="left"><section id="scores" aria-label="คะแนน"></section><section id="word" aria-live="polite" aria-label="คำล่าสุด"></section></div>
+  <nav id="tools" aria-label="เครื่องมือ"></nav>
+  <aside id="log" aria-label="บันทึกการเล่น"></aside>
+  <section id="view" aria-label="เลือกสิ่งที่จะแสดง" hidden></section>
+  <div id="rack" role="group" aria-label="เบี้ยของคุณ"></div>
+  <footer id="dock"><div id="bar"></div><div id="status" role="status" aria-live="polite"></div></footer>
+</div>
+<div id="ghost" class="tile" hidden></div>
+<div id="bubbles"></div>
+<div id="net" role="status" hidden>การเชื่อมต่อหลุด กำลังต่อใหม่…</div>
+<div id="toasts" role="alert"></div>
+<div id="curtain" hidden><div><h2 id="curtainName"></h2><p>ส่งเครื่องให้ผู้เล่นคนนี้ แล้วกดเมื่อพร้อม เบี้ยจะยังไม่แสดงจนกว่าจะกด</p><button class="btn main" id="curtainGo">พร้อมเล่น</button><button class="btn" id="curtainQuit">ออกจากเกม</button></div></div>
+<dialog id="dlg"><div id="dlgBody"></div></dialog>
+<noscript>เกมนี้ต้องเปิดใช้ JavaScript</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

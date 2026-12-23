@@ -13,7 +13,8 @@
 :root{--t1:#fff0d2;--t2:#ecd0a0;--t3:#a87b48;--ti:#120805;--tb:#b01f0c;--tm0:#ff9c78;--tm1:#6fd3c3;color-scheme:dark;--plum:#2b1b22;--deep:#1c1014;--line:#5a3c46;--ink:#fbeee3;--dim:#d3b9b0;--coral:#ff8a5c;--mint:#7fd1c4;--red:#ff8577;--maple:#ecd0a0;--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
-body{background:var(--deep);color:var(--ink);font:16px/1.55 Anuphan,"Noto Sans Thai",Tahoma,sans-serif;-webkit-tap-highlight-color:transparent}
+body{background:var(--deep);color:var(--ink);font:16px/1.55 Anuphan,"Noto Sans Thai",Tahoma,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,.codebox b{-webkit-user-select:text;user-select:text}
 h1,h2,h3,button,.num,#scores,#status{font-family:Mitr,"Noto Sans Thai",Tahoma,sans-serif}h1,h2,h3{font-weight:500;line-height:1.2;margin:0;text-wrap:balance}
 .num{font-variant-numeric:tabular-nums}p{margin:0}.small{font-size:14px;color:var(--dim)}
 button,input,select{font:inherit;color:inherit}button{cursor:pointer;font-family:Mitr,"Noto Sans Thai",Tahoma,sans-serif}

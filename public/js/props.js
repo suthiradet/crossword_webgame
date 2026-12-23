@@ -1,7 +1,7 @@
 // โมเดลวัตถุบนโต๊ะ: กระดาน แป้น ถุงผ้า นาฬิกา สมุดคะแนน กาแฟ โคมไฟ ฯลฯ
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/RoundedBoxGeometry.js';
-import { backdrop, boardTexture, cloth, cv, softDot, tex, wood } from './textures.js';
+import { boardTexture, cloth, cv, softDot, tex, wood } from './textures.js';
 
 export const TABLE_Y = -.62;
 const std = o => new THREE.MeshStandardMaterial(o);
@@ -9,12 +9,16 @@ const mesh = (g, m, x = 0, y = 0, z = 0, cast = true) => { const o = new THREE.M
 const lathe = (pts, m, seg = 48) => mesh(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), seg), m);
 
 export function buildRoom(scene) {
-  const t = tex(wood({ w: 2048, h: 1024, base: '#4f2e1f', dark: '#22110b', light: '#7b4f35', planks: 6, lines: 900 }));
-  const table = mesh(new RoundedBoxGeometry(76, 1.6, 54, 3, .5), std({ map: t, roughness: .46, metalness: 0, envMapIntensity: .7 }), 0, TABLE_Y - .8, 5, false);
-  scene.add(table);
-  const wall = new THREE.Mesh(new THREE.CylinderGeometry(62, 62, 46, 48, 1, true, Math.PI * .62, Math.PI * .76), new THREE.MeshBasicMaterial({ map: backdrop(), side: THREE.BackSide, fog: false, toneMapped: false }));
-  wall.position.set(0, 8, 8); wall.scale.x = -1; scene.add(wall);
-  const floor = mesh(new THREE.PlaneGeometry(200, 200), std({ color: '#1c1014', roughness: 1 }), 0, -16, 0, false); floor.rotation.x = -Math.PI / 2; scene.add(floor);
+  const table = mesh(new RoundedBoxGeometry(76, 1.6, 54, 3, .5), std({ roughness: .46, metalness: 0, envMapIntensity: .7 }), 0, TABLE_Y - .8, 5, false);
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(62, 62, 46, 48, 1, true, Math.PI * .62, Math.PI * .76), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, toneMapped: false }));
+  wall.position.set(0, 8, 8); wall.scale.x = -1;
+  const floor = mesh(new THREE.PlaneGeometry(200, 200), std({ color: '#1c1014', roughness: 1 }), 0, -16, 0, false); floor.rotation.x = -Math.PI / 2; scene.add(table, wall, floor); return { table, wall, floor };
+}
+export function buildTrophy() {
+  const g = new THREE.Group(), gold = std({ color: '#f2b84b', metalness: .95, roughness: .2, emissive: '#7a4a08', emissiveIntensity: .25, side: THREE.DoubleSide });
+  g.add(lathe([[0, 0], [1.5, 0], [1.5, .5], [1.2, .6], [0, .6]], std({ color: '#3a2016', roughness: .4 })), lathe([[0, .6], [1, .6], [.95, .8], [.3, 1.1], [.22, 1.9], [.5, 2.2], [1.3, 2.9], [1.65, 4], [1.7, 4.9], [1.58, 4.9], [1.5, 4], [1.15, 3], [0, 2.5]], gold));
+  for (const s of [-1, 1]) { const h = mesh(new THREE.TorusGeometry(.72, .13, 10, 26, Math.PI * 1.2), gold, s * 1.75, 4, 0); h.rotation.z = s > 0 ? -Math.PI * .6 : Math.PI * .4; g.add(h); }
+  const st = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? .24 : .55; st[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } const star = mesh(new THREE.ExtrudeGeometry(st, { depth: .1, bevelEnabled: false }), std({ color: '#fff1c9', metalness: .5, roughness: .25 }), 0, 3.9, 1.66); star.rotation.x = .22; g.add(star); return g;
 }
 export function buildBoard() {
   const g = new THREE.Group(), walnut = tex(wood({ base: '#4a2716', dark: '#1f0e07', light: '#7a482b', lines: 420 }));

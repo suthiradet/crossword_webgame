@@ -2,10 +2,10 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { botAct } from '../public/shared/bot.js';
 import { Game, OVER_FORFEIT, showMs } from '../public/shared/game.js';
-import { BOT_NAMES, CHATS, cleanName, cleanOpts } from '../public/shared/options.js';
+import { BOT_NAMES, CHATS, cleanChar, cleanName, cleanOpts } from '../public/shared/options.js';
 
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-export const TIMES = { show: true, botMin: 1400, botMax: 3200, awayPass: 45e3, emptyRoom: 10 * 60e3, idleRoom: 60 * 60e3 };
+export const TIMES = { show: true, botMin: 1400, botMax: 3200, awayPass: 45e3, emptyRoom: 10 * 60e3, idleRoom: 60 * 60e3, vote: 30e3, voteAgain: 20e3 };
 const MAX_ROOMS = 500, SEATS = 4;
 
 export class Lobby {
@@ -24,7 +24,7 @@ export class Lobby {
   err(c, err, more) { c.send({ t: 'err', err, ...more }); }
 
   on_hello(c, m) {
-    c.name = cleanName(m.name);
+    c.name = cleanName(m.name); c.char = cleanChar(m.char);
     c.token = /^[a-f0-9]{32}$/.test(m.token) ? m.token : randomBytes(16).toString('hex');
     c.send({ t: 'welcome', token: c.token });
     for (const r of this.rooms.values()) { // กลับเข้าที่นั่งเดิมเมื่อหลุด
@@ -33,7 +33,7 @@ export class Lobby {
     }
     if (m.room) this.on_join(c, { code: m.room });
   }
-  on_name(c, m) { c.name = cleanName(m.name); }
+  on_name(c, m) { c.name = cleanName(m.name); c.char = cleanChar(m.char); }
   on_create(c, m) {
     if (this.rooms.size >= MAX_ROOMS) return this.err(c, 'full');
     this.on_leave(c);
@@ -57,7 +57,7 @@ export class Lobby {
     this.on_create(c, { pub: true, quick: true, opts: { clock: 900 } });
   }
   sit(r, c) {
-    r.seats.push({ token: c.token, name: this.unique(r, c.name), bot: 0, c, away: 0, miss: 0, again: false });
+    r.seats.push({ token: c.token, name: this.unique(r, c.name), bot: 0, char: c.char | 0, c, away: 0, miss: 0, again: false });
     c.room = r; r.touched = Date.now(); this.sync(r);
     if (r.quick && r.seats.length === r.size) this.start(r);
   }
@@ -65,7 +65,7 @@ export class Lobby {
   attach(r, s, c) {
     if (s.c && s.c !== c) { const old = s.c; old.room = null; old.send({ t: 'moved' }); }
     if (c.room && c.room !== r) this.on_leave(c);
-    s.c = c; s.away = 0; s.miss = 0; c.room = r; c.name = s.name; this.sync(r); this.push(r, null, s);
+    s.c = c; s.away = 0; s.miss = 0; c.room = r; c.name = s.name; this.sync(r); this.push(r, null, s); if (r.vote) this.tally(r);
   }
   seat(c) { return c.room ? c.room.seats.findIndex(s => s.c === c) : -1; }
 
@@ -74,20 +74,46 @@ export class Lobby {
     const r = c.room; if (!r || r.game || this.seat(c) !== r.host || r.quick) return;
     if (r.seats.length >= r.size) return this.err(c, 'roomfull');
     const name = BOT_NAMES.find(n => !r.seats.some(s => s.name === n));
-    r.seats.push({ token: '', name, bot: [1, 2, 3].includes(m.level) ? m.level : 2, c: null, away: 0, miss: 0, again: true }); this.sync(r);
+    r.seats.push({ token: '', name, char: BOT_NAMES.indexOf(name), bot: [1, 2, 3].includes(m.level) ? m.level : 2, c: null, away: 0, miss: 0, again: true }); this.sync(r);
   }
   on_kick(c, m) {
     const r = c.room, i = m.i; if (!r || r.game || this.seat(c) !== r.host || i === r.host || !r.seats[i]) return;
     const [s] = r.seats.splice(i, 1); if (i < r.host) r.host--;
     if (s.c) { s.c.room = null; s.c.send({ t: 'left', why: 'kick' }); } this.sync(r);
   }
+  on_swap(c, m) { // เจ้าของห้องสลับที่นั่งเพื่อจัดทีม
+    const r = c.room, i = m.i, S = r?.seats; if (!r || r.game || this.seat(c) !== r.host || !Number.isInteger(i) || !S[i] || S.length < 2) return;
+    const j = (i + 1) % S.length, h = S[r.host]; [S[i], S[j]] = [S[j], S[i]]; r.host = S.indexOf(h); this.sync(r);
+  }
+  // ---------- ขอจบเกม ----------
+  voters(r) { return r.seats.flatMap((s, i) => s.c && !s.gone && !r.game.players[i].left ? [i] : []); }
+  on_end(c) {
+    const r = c.room, i = this.seat(c); if (i < 0 || !r.game || r.game.over || r.game.players[i].left) return;
+    if (r.vote) return this.on_vote(c, { yes: true });
+    if (Date.now() < (r.voteAfter || 0)) return this.err(c, 'votesoon');
+    r.vote = { by: i, yes: new Set([i]), no: new Set(), until: Date.now() + this.times.vote }; this.tally(r);
+  }
+  on_vote(c, m) {
+    const r = c.room, i = this.seat(c); if (i < 0 || !r.vote || !r.game || r.game.players[i].left) return;
+    r.vote.yes.delete(i); r.vote.no.delete(i); r.vote[m.yes === true ? 'yes' : 'no'].add(i); this.tally(r);
+  }
+  tally(r) { // จบเมื่อเห็นด้วยเกินครึ่งของคนที่อยู่ในห้อง
+    const v = r.vote; if (!v || !r.game) return; const who = this.voters(r), need = Math.floor(who.length / 2) + 1, yes = who.filter(i => v.yes.has(i)).length, no = who.filter(i => v.no.has(i)).length;
+    if (r.game.over) { r.vote = null; return this.cast(r, { t: 'vote', done: true }); }
+    if (yes >= need) { r.vote = null; this.cast(r, { t: 'vote', done: true, ok: true }); const res = r.game.end(v.by); if (res.ok) { this.push(r, res.ev); this.think(r); } return; }
+    if (who.length - no < need || Date.now() > v.until) { r.vote = null; r.voteAfter = Date.now() + this.times.voteAgain; return this.cast(r, { t: 'vote', done: true, ok: false }); }
+    this.cast(r, { t: 'vote', by: v.by, name: r.seats[v.by].name, yes: [...v.yes], no: [...v.no], need, left: v.until - Date.now() });
+  }
+  cast(r, m) { for (const s of r.seats) s.c?.send(m); }
   on_start(c) {
     const r = c.room; if (!r || r.game || this.seat(c) !== r.host) return;
     if (r.seats.length < 2) return this.err(c, 'alone');
+    if (r.opts.team && r.seats.length !== 4) return this.err(c, 'team4');
     this.start(r);
   }
   start(r) {
-    r.game = new Game(r.seats.map(s => ({ name: s.name, bot: s.bot })), r.opts, this.dicts);
+    r.vote = null; r.voteAfter = 0; if (r.opts.team && r.seats.length !== 4) r.opts = { ...r.opts, team: false }; // เล่นอีกตาแต่คนไม่ครบ
+    r.game = new Game(r.seats.map(s => ({ name: s.name, bot: s.bot, char: s.char })), r.opts, this.dicts);
     r.seats.forEach(s => { s.again = !!s.bot; s.miss = 0; });
     this.sync(r); this.push(r, { t: 'start' }); this.think(r);
   }
@@ -119,14 +145,15 @@ export class Lobby {
   on_chat(c, m) {
     const r = c.room, i = this.seat(c); if (i < 0) return;
     const text = Number.isInteger(m.n) ? CHATS[m.n] : String(m.text ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120);
-    if (text) for (const s of r.seats) s.c?.send({ t: 'chat', i, name: r.seats[i].name, text });
+    const team = m.team === true && r.opts.team && !!r.game;
+    if (text) r.seats.forEach((s, k) => { if (!team || k % 2 === i % 2) s.c?.send({ t: 'chat', i, name: r.seats[i].name, text, team }); });
   }
   on_ping(c) { c.send({ t: 'pong' }); }
   on_leave(c) {
     const r = c.room, i = this.seat(c); c.room = null; if (i < 0) return;
     const s = r.seats[i];
     if (r.game && !r.game.over) {
-      s.c = null; s.gone = true; const res = r.game.leave(i); this.sync(r); if (res.ok) this.push(r, res.ev); this.think(r);
+      s.c = null; s.gone = true; const res = r.game.leave(i); this.sync(r); if (res.ok) this.push(r, res.ev); this.think(r); this.tally(r);
     } else if (r.game) { s.c = null; s.gone = true; if (!this.rematch(r)) this.sync(r); }
     else { r.seats.splice(i, 1); if (i < r.host) r.host--; else if (i === r.host) r.host = Math.max(0, r.seats.findIndex(s => s.c)); this.sync(r); }
     if (!r.seats.some(s => s.c) && (!r.game || r.game.over || r.seats.every(s => s.bot || s.gone))) this.drop(r);
@@ -136,14 +163,14 @@ export class Lobby {
     if (!r.game && r.quick) return this.on_leave(c);
     r.seats[i].c = null; r.seats[i].away = Date.now();
     if (!r.game && i === r.host) { const n = r.seats.findIndex(s => s.c); if (n >= 0) r.host = n; }
-    this.sync(r);
+    this.sync(r); if (r.vote) this.tally(r);
   }
   drop(r) { clearTimeout(r.botTimer); this.rooms.delete(r.code); }
 
   sync(r) {
     r.seats.forEach((s, i) => s.c?.send({
       t: 'room', code: r.code, me: i, host: r.host, opts: r.opts, quick: r.quick, size: r.size, playing: !!r.game,
-      seats: r.seats.map(s => ({ name: s.name, bot: s.bot, on: !!(s.bot || s.c), again: s.again, gone: !!s.gone })),
+      seats: r.seats.map(s => ({ name: s.name, bot: s.bot, char: s.char | 0, on: !!(s.bot || s.c), again: s.again, gone: !!s.gone })),
     }));
   }
   push(r, ev, only) { if (r.game) r.seats.forEach((s, i) => { if (s.c && (!only || s === only)) s.c.send({ t: 'game', ev, view: r.game.view(i) }); }); }
@@ -168,7 +195,8 @@ export class Lobby {
         if (r.seats.length !== n) { r.host = Math.max(0, r.seats.indexOf(host)); if (!r.seats[r.host]?.c) r.host = Math.max(0, r.seats.findIndex(s => s.c)); this.sync(r); }
         continue;
       }
-      const g = r.game; if (g.over || !live) continue;
+      const g = r.game; if (r.vote && now > r.vote.until) this.tally(r);
+      if (g.over || !live) continue;
       const i = g.turn, s = r.seats[i]; if (s.bot) continue;
       let res = null;
       if (g.overtime() > OVER_FORFEIT) res = g.leave(i);

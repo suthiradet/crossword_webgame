@@ -54,13 +54,18 @@ export function star(g, x, y, r, fill) {
   g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, q = k % 2 ? r * .46 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); g.fillStyle = fill; g.fill();
 }
 
+let ink = '#120805', blankInk = '#b01f0c';
+export function setInk(a, b) { ink = a; blankInk = b; for (const m of faces.values()) { m.map.dispose(); m.dispose(); } faces.clear(); }
+export function nameMaterial(g) { // ตัวอักษรชื่อผู้ชนะ รองรับภาษาไทย
+  const [c, x] = cv(256); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = ink; x.font = '600 138px Mitr'; const w = x.measureText(g).width; if (w > 215) x.font = `600 ${138 * 215 / w | 0}px Mitr`; x.fillText(g, 128, 146); return new THREE.MeshStandardMaterial({ map: tex(c), transparent: true, roughness: .75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+}
 const faces = new Map();
 export function faceMaterial(l, blank) { // ตัวอักษรบนเบี้ย แบบแกะสลักลงสี
   const key = l + (blank ? '*' : ''); if (faces.has(key)) return faces.get(key);
   const [c, g] = cv(256); g.scale(256 / 192, 256 / 192); g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   if (l !== '?') {
     const draw = (t, x, y, f) => {
-      g.font = f; g.fillStyle = blank ? '#b01f0c' : '#120805'; g.fillText(t, x, y);
+      g.font = f; g.fillStyle = blank ? blankInk : ink; g.fillText(t, x, y);
     };
     draw(l, blank ? 96 : l === 'W' || l === 'M' ? 88 : 82, 143, `700 ${l === 'W' || l === 'M' ? 150 : 172}px "Zilla Slab"`);
     if (!blank) draw(String(value(l)), value(l) > 9 ? 160 : 167, 180, '700 52px "Zilla Slab"');

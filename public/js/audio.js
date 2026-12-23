@@ -53,18 +53,30 @@ const FX = {
   win: t => { [[0, 392], [.14, 523.3], [.28, 659.3], [.42, 784], [.7, 659.3], [.84, 1046.5]].forEach(([d, f]) => { bell(t + d, f, .17, 1.1); tone(t + d, f / 2, { d: .3, v: .08, type: 'triangle' }); }); hiss(t + .84, { f: 5000, q: .4, d: 1.8, v: .09, a: .05 }); for (let i = 0; i < 22; i++) hiss(t + 1 + i * .06 + R(0, .05), { f: R(900, 2200), q: 1, d: .04, v: .1 }); },
   lose: t => [392, 349.2, 311.1, 261.6].forEach((f, i) => tone(t + i * .24, f, { d: .5, v: .13, type: 'triangle', a: .02 })),
   chat: t => { tone(t, 880, { d: .07, v: .1 }); tone(t + .07, 1174, { d: .1, v: .1 }); },
+  vote: t => { tone(t, 587, { d: .14, v: .12, type: 'triangle' }); tone(t + .16, 587, { d: .14, v: .12, type: 'triangle' }); tone(t + .32, 784, { d: .3, v: .13, type: 'triangle' }); },
   join: t => { tone(t, 523, { d: .12, v: .1, type: 'triangle' }); tone(t + .1, 784, { d: .2, v: .1, type: 'triangle' }); },
 };
 export const NAMES = Object.keys(FX);
 export function play(name, arg) { if (!ac || ac.state !== 'running' || !cfg.fx) return; try { FX[name](ac.currentTime + .005, arg); } catch (e) { console.error('เสียง', name, e); } }
 
-function ambience() { // เสียงคาเฟ่เบาๆ: เสียงคุยอื้ออึง ช้อนกระทบแก้ว
-  ambOn = true; const t = ac.currentTime;
-  for (const [f, q, v, rate] of [[260, .8, .2, .13], [520, 1.2, .1, .21], [130, .6, .2, .07]]) {
+let scene = 'cafe', nodes = [], gen = 0;
+export function setScene(k) { if (scene === k) return; scene = k; if (ambOn) { stopAmb(); ambience(); } }
+function stopAmb() { gen++; ambOn = false; for (const n of nodes) try { n.stop(); } catch {} nodes = []; }
+function ambience() { // เสียงบรรยากาศตามธีม สังเคราะห์ทั้งหมด
+  ambOn = true; const t = ac.currentTime, id = gen, bed = (f, q, v, rate, type = 'bandpass', depth = .5) => {
     const s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(), l = ac.createOscillator(), lg = ac.createGain();
-    s.buffer = noise; s.loop = true; s.playbackRate.value = .6 + rate; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; g.gain.value = v; l.frequency.value = rate; lg.gain.value = v * .5; l.connect(lg).connect(g.gain); s.connect(b).connect(g).connect(amb); s.start(t); l.start(t);
-  }
-  const clink = () => { if (cfg.amb > 0 && ac.state === 'running' && !document.hidden) { const n = ac.currentTime, f = R(2100, 3600); for (let i = 0; i < R(1, 4); i++) { tone(n + i * R(.09, .2), f * R(.97, 1.03), { d: .22, v: R(.02, .07), out: amb }); } } setTimeout(clink, R(3500, 11000)); };
-  setTimeout(clink, 2500);
+    s.buffer = noise; s.loop = true; s.playbackRate.value = .7 + rate % .3; b.type = type; b.frequency.value = f; b.Q.value = q; g.gain.value = v; l.frequency.value = rate; lg.gain.value = v * depth; l.connect(lg).connect(g.gain); s.connect(b).connect(g).connect(amb); s.start(t); l.start(t); nodes.push(s, l); };
+  const every = (a, b, f) => { const go = () => { if (id !== gen) return; if (cfg.amb > 0 && ac.state === 'running' && !document.hidden) f(ac.currentTime); setTimeout(go, R(a, b)); }; setTimeout(go, R(1500, 3000)); };
+  const clink = n => { const f = R(2100, 3600); for (let i = 0; i < R(1, 4); i++) tone(n + i * R(.09, .2), f * R(.97, 1.03), { d: .22, v: R(.02, .07), out: amb }); };
+  if (scene === 'rain') { bed(5200, .4, .16, .09, 'highpass', .25); bed(900, .5, .2, .05, 'bandpass', .3); every(90, 420, n => hiss(n, { f: R(1800, 5200), q: 5, d: .03, v: R(.02, .07), out: amb })); every(16000, 38000, n => hiss(n, { f: 130, f2: 60, q: .6, d: 3.2, v: .42, a: .5, type: 'lowpass', out: amb })); }
+  else if (scene === 'sea') { bed(520, .5, .3, .11, 'lowpass', .85); bed(2600, .4, .12, .083, 'bandpass', .95); every(6000, 17000, n => { for (let i = 0; i < 3; i++) tone(n + i * .22, R(1500, 1800), { d: .18, v: .035, f2: 1150, out: amb }); }); }
+  else if (scene === 'library') { bed(180, .6, .09, .05); every(1000, 1000, n => hiss(n, { f: 2400, q: 8, d: .015, v: .05, out: amb })); every(9000, 22000, n => { hiss(n, { f: 2600, f2: 5200, q: .7, d: .3, v: .1, a: .1, out: amb }); }); }
+  else { bed(260, .8, .2, .13); bed(520, 1.2, .1, .21); bed(130, .6, .2, .07); every(3500, 11000, clink); }
 }
+// ---------- อ่านออกเสียงคำ ----------
+let voice = null; const synth = window.speechSynthesis;
+export const canSpeak = !!synth && 'SpeechSynthesisUtterance' in window;
+const pickVoice = () => { const v = synth.getVoices().filter(v => /^en/i.test(v.lang)); voice = v.find(x => /en[-_]US/i.test(x.lang) && /google|samantha|natural|aria|jenny/i.test(x.name)) || v.find(x => /en[-_]US/i.test(x.lang)) || v[0] || null; };
+if (canSpeak) { try { pickVoice(); synth.addEventListener?.('voiceschanged', pickVoice); } catch {} }
+export function speak(w) { if (!canSpeak) return false; try { synth.cancel(); const u = new SpeechSynthesisUtterance(w.toLowerCase()); u.lang = 'en-US'; if (voice) u.voice = voice; u.rate = .82; u.volume = Math.min(1, .35 + cfg.fx * .65); synth.speak(u); return true; } catch { return false; } }
 document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume(); });

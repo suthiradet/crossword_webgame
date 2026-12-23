@@ -54,3 +54,18 @@ test('จับคู่ด่วน และห้องที่มีบอ�
   if (c.view.turn !== 0) await c.next('game', m => m.view.turn === 0); c.send({ t: 'hint' }); const h = await c.next('hint'); assert.equal(h.left, 2);
   c.send({ t: 'pass' }); await c.next('game', m => m.ev?.pi === 1 && m.ev.t !== 'start'); s.stop();
 });
+test('โหวตจบเกม: สองคนต้องตกลงทั้งคู่ ปฏิเสธแล้วเล่นต่อ หมดเวลาแล้วยกเลิก', async () => {
+  const s = await up({ vote: 700, voteAgain: 0 }); const a = await join(s.port, 'A'), b = await join(s.port, 'B');
+  a.send({ t: 'create' }); const { code } = await a.next('room'); b.send({ t: 'join', code }); await b.next('room'); a.send({ t: 'start' }); await a.next('game'); await b.next('game');
+  b.send({ t: 'end' }); const v = await a.next('vote'); assert.equal(v.by, 1); assert.equal(v.need, 2); a.send({ t: 'vote', yes: false }); assert.equal((await b.next('vote', m => m.done)).ok, false); assert.ok(!a.view.over);
+  a.box.length = b.box.length = 0; a.send({ t: 'end' }); await b.next('vote', m => !m.done); assert.equal((await b.next('vote', m => m.done)).ok, false);
+  a.box.length = b.box.length = 0; a.send({ t: 'end' }); await b.next('vote', m => !m.done); b.send({ t: 'vote', yes: true }); const g = await b.next('game', m => m.ev?.t === 'end'); assert.equal(g.view.over.reason, 'agreed'); s.stop();
+});
+test('ห้องทีม: ต้องครบ 4 สลับทีมได้ แชททีมไม่รั่ว และเล่นกับบอทขอจบได้ทันที', async () => {
+  const s = await up({ botMin: 5, botMax: 10, show: false }); const a = await join(s.port, 'A', { char: 3 }), b = await join(s.port, 'B', { char: 99 });
+  a.send({ t: 'create', opts: { team: true, clock: 0 } }); const { code } = await a.next('room'); b.send({ t: 'join', code }); await b.next('room'); assert.deepEqual(b.room.seats.map(x => x.char), [3, 0]);
+  a.send({ t: 'start' }); assert.equal((await a.next('err')).err, 'team4'); b.send({ t: 'swap', i: 0 }); a.send({ t: 'bot', level: 1 }); a.send({ t: 'bot', level: 1 }); await a.next('room', m => m.seats.length === 4);
+  a.send({ t: 'start' }); await a.next('game'); await b.next('game'); assert.equal(a.view.mate.i, 2); assert.equal(b.view.mate.i, 3); assert.notDeepEqual(a.view.players.map(p => p.team), [0, 0, 0, 0]);
+  a.send({ t: 'chat', text: 'ลับ', team: true }); a.send({ t: 'chat', text: 'เปิด' }); assert.equal((await b.next('chat')).text, 'เปิด');
+  b.send({ t: 'leave' }); await a.next('game', m => m.ev?.t === 'leave'); a.send({ t: 'end' }); await a.next('game', m => m.view.over?.reason === 'agreed'); s.stop();
+});

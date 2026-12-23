@@ -7,10 +7,10 @@ export const mem = { get: k => store.get(localStorage, 'cafe.' + k), set: (k, v)
 
 export class Online {
   constructor(on, onState) { this.on = on; this.onState = onState; this.token = (() => { try { return sessionStorage.getItem('cafe.token'); } catch { return null; } })(); this.queue = []; this.ready = false; this.tries = 0; }
-  connect(name, room) {
-    this.name = name; if (room) this.room = room; if (this.ws) return; this.onState('connecting');
+  connect(name, room, char = this.char | 0) {
+    this.name = name; this.char = char; if (room) this.room = room; if (this.ws) return; this.onState('connecting');
     let ws; try { ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws'); } catch { return this.onState('off'); } this.ws = ws; this.opened = false;
-    ws.onopen = () => { this.opened = this.ever = true; this.tries = 0; ws.send(JSON.stringify({ t: 'hello', name: this.name, token: this.token, room: this.room })); };
+    ws.onopen = () => { this.opened = this.ever = true; this.tries = 0; ws.send(JSON.stringify({ t: 'hello', name: this.name, char: this.char, token: this.token, room: this.room })); };
     ws.onmessage = e => { const m = JSON.parse(e.data);
       if (m.t === 'welcome') { this.token = m.token; store.set(sessionStorage, 'cafe.token', m.token); this.ready = true; this.onState('on'); for (const q of this.queue.splice(0)) this.send(q); clearInterval(this.beat); this.beat = setInterval(() => ws.readyState === 1 && ws.send('{"t":"ping"}'), 25e3); return; }
       if (m.t === 'room') { this.room = m.code; mem.set('seat', JSON.stringify({ token: this.token, room: m.code, at: Date.now() })); }
@@ -38,7 +38,7 @@ export class Local {
   send(m) {
     const g = this.g, i = this.me; if (m.t === 'again') { this.begin(); this.last = undefined; return this.start(); }
     if (m.t === 'hint') { const r = g.hint(i); return this.on(r.ok ? { t: 'hint', moves: r.moves, left: r.left } : { t: 'err', err: r.err }); }
-    const r = { play: () => g.play(i, m.tiles), exchange: () => g.exchange(i, m.letters), pass: () => g.pass(i), challenge: () => g.challenge(i), accept: () => g.accept(i) }[m.t]?.(); if (!r) return;
+    const r = { play: () => g.play(i, m.tiles), exchange: () => g.exchange(i, m.letters), pass: () => g.pass(i), challenge: () => g.challenge(i), accept: () => g.accept(i), end: () => g.end(i) }[m.t]?.(); if (!r) return;
     r.ok ? this.push(r.ev) : this.on({ t: 'err', err: r.err, bad: r.bad });
   }
   leave() { this.dead = true; clearTimeout(this.timer); mem.set('local', null); }

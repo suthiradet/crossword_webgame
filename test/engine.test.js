@@ -119,3 +119,18 @@ test('บันทึกแล้วเล่นต่อได้', () => {
   const m = chooseMove(g.board, g.players[t].rack, 86, 3, D); g.play(t, m.tiles);
   const h = Game.restore(JSON.parse(JSON.stringify(g.pause())), D); assert.deepEqual(h.view(0).board, g.view(0).board); assert.deepEqual(h.players, JSON.parse(JSON.stringify(g.players))); assert.ok(h.pass(h.turn).ok);
 });
+test('ทีม 2 ต่อ 2: คะแนนรวม โบนัสเบี้ยหมด เห็นเบี้ยเพื่อน ชาเลนจ์เพื่อนไม่ได้', () => {
+  const mk = o => new Game([...'abcd'].map(name => ({ name })), { team: true, ...o }, D, { rng: rng(4) });
+  const g = mk(); const v = g.view(1); assert.equal(v.mate.i, 3); assert.deepEqual(v.mate.rack, g.players[3].rack); assert.ok(!JSON.stringify(v.players).includes('rack')); assert.equal(v.hist, undefined);
+  g.bag.length = 0; const t = g.turn; g.players.forEach((p, i) => { p.score = [10, 50, 20, 5][i]; p.rack = i === t ? [...'CAT'] : ['Q']; }); g.play(t, put('CAT', 7, 6));
+  assert.equal(g.over.reason, 'out'); assert.equal(g.over.rows[t].plus, 20); assert.equal(g.over.rows[(t + 2) % 4].minus, 10);
+  const sum = k => g.players[k].score + g.players[k + 2].score, w = sum(0) > sum(1) ? [0, 2] : [1, 3]; assert.deepEqual(g.over.winners, w);
+  const c = mk({ mode: 'challenge' }); const a = c.turn; c.leave((a + 1) % 4); assert.ok(!c.over); c.players[a].rack = [...'CATXXXX']; c.play(a, put('CAT', 7, 6)); assert.equal(c.turn, (a + 2) % 4); assert.equal(c.challenge(c.turn).err, 'nochallenge');
+  c.leave((a + 3) % 4); assert.equal(c.over.reason, 'left'); assert.deepEqual(c.over.winners, [a, (a + 2) % 4].sort());
+});
+test('ตกลงจบเกม: ไม่หักเบี้ยที่เหลือ และเปิดประวัติเบี้ยสำหรับสรุปผล', () => {
+  const g = new Game([{ name: 'a' }, { name: 'b' }], {}, D, { rng: rng(8) });
+  for (let k = 0; k < 6; k++) { const m = chooseMove(g.board, g.players[g.turn].rack, g.bag.length, 2, D); assert.ok(g.play(g.turn, m.tiles).ok); }
+  const s = g.players.map(p => p.score); assert.ok(g.end(0).ok); assert.equal(g.over.reason, 'agreed'); assert.deepEqual(g.players.map(p => p.score), s); assert.equal(g.end(1).err, 'over');
+  const v = g.view(0); assert.equal(v.hist.length, 6); assert.ok(v.hist.every(h => h.rack.length === 7 && v.log.some(e => e.seq === h.seq && e.pi === h.pi)));
+});

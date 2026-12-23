@@ -5,7 +5,9 @@ import { RoundedBoxGeometry } from '../vendor/RoundedBoxGeometry.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
 import { N, RACK } from '../shared/engine.js';
 import { PACE } from '../shared/game.js';
-import { cv, faceMaterial, tex, wood } from './textures.js';
+import { cv, faceMaterial, nameMaterial, setInk, tex, wood } from './textures.js';
+import { SKINS, THEMES, buildTheme } from './themes.js';
+import { buildCharacter } from './characters.js';
 import * as P from './props.js';
 import { play as sfx } from './audio.js';
 
@@ -24,33 +26,42 @@ export class Table {
     const s = this.s = new THREE.Scene(); s.background = new THREE.Color('#1c1014'); s.fog = new THREE.Fog('#2a171b', 48, 95);
     const pm = new THREE.PMREMGenerator(r); s.environment = pm.fromScene(new RoomEnvironment(), .04).texture; s.environmentIntensity = .32;
     this.cam = new THREE.PerspectiveCamera(34, 1, .5, 160);
-    s.add(new THREE.HemisphereLight('#ffd8bd', '#4a2438', .95));
-    const key = this.key = new THREE.DirectionalLight('#ffd3a1', 2.7); key.position.set(-13, 21, -9); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -19, right: 19, top: 17, bottom: -17, near: 4, far: 52 }); key.shadow.bias = -.0006; key.shadow.normalBias = .025; key.shadow.radius = 4; s.add(key);
-    const rim = new THREE.DirectionalLight('#ff8f7a', .7); rim.position.set(14, 8, -16); s.add(rim);
+    s.add(this.hemi = new THREE.HemisphereLight());
+    const key = this.key = new THREE.DirectionalLight('#fff', 2.7); key.position.set(-13, 21, -9); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -19, right: 19, top: 17, bottom: -17, near: 4, far: 52 }); key.shadow.bias = -.0006; key.shadow.normalBias = .025; key.shadow.radius = 4; s.add(key);
+    const rim = this.rim = new THREE.DirectionalLight('#fff', .7); rim.position.set(14, 8, -16); s.add(rim);
 
-    P.buildRoom(s); this.boardMesh = P.buildBoard(); s.add(this.boardMesh);
+    this.room = P.buildRoom(s); this.boardMesh = P.buildBoard(); s.add(this.boardMesh);
     const at = (o, x, z, ry = 0, k = 1) => { o.position.set(x, P.TABLE_Y, z); o.rotation.y = ry; o.scale.setScalar(k); s.add(o); return o; };
     this.bag = at(P.buildBag(), -12.6, 6.2, .4); this.clock = at(P.buildClock(), 12.9, 5.2, -.42); this.pad = at(P.buildPad(), -13.3, -1.6, .16); this.clock.rotation.order = 'YXZ'; this.clock.rotation.x = -.62; this.clock.position.y += .42;
-    this.cup = at(P.buildCoffee(), 13.2, -1.8, -.5); this.lamp = at(P.buildLamp(), -13.4, -11.6); at(P.buildPlate(), 13.4, -8, .3); at(P.buildPlant(), 19.5, -13, 0, 1.5); this.candle = at(P.buildCandle(), 9.2, -12.6);
     this.myRack = P.buildRack(1); this.myRack.position.y = P.TABLE_Y; s.add(this.myRack);
 
     this.tileGeo = new RoundedBoxGeometry(.93, .27, .93, 3, .07); this.faceGeo = new THREE.PlaneGeometry(.9, .9).rotateX(-Math.PI / 2);
-    const maple = wood({ w: 256, h: 256, base: '#f6e2bb', dark: '#d2ab78', light: '#fff3d9', lines: 60, alpha: .16 }); this.tileMat = [0, 1, 2].map(k => new THREE.MeshStandardMaterial({ map: tex(maple), roughness: .42, color: ['#ffffff', '#fff2df', '#f8e8d0'][k] }));
+    this.tileMat = [0, 1, 2].map(() => new THREE.MeshStandardMaterial({ roughness: .42 })); this.setSkin('maple'); this.setTheme('cafe'); this.followOn = true;
     const [c, g] = cv(128); g.strokeStyle = '#fff'; g.lineWidth = 9; g.beginPath(); g.roundRect(8, 8, 112, 112, 20); g.stroke(); g.fillStyle = 'rgba(255,255,255,.22)'; g.fill();
     this.ghost = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex(c), transparent: true, depthWrite: false, toneMapped: false })); this.ghost.position.y = .05; this.ghost.visible = false; s.add(this.ghost);
     const [c2, a] = cv(128); a.fillStyle = '#fff'; a.beginPath(); a.moveTo(26, 44); a.lineTo(66, 44); a.lineTo(66, 24); a.lineTo(106, 64); a.lineTo(66, 104); a.lineTo(66, 84); a.lineTo(26, 84); a.fill();
     this.cursor = new THREE.Mesh(new THREE.PlaneGeometry(.86, .86).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex(c2), transparent: true, depthWrite: false, color: '#ffb27a', toneMapped: false })); this.cursor.visible = false; s.add(this.cursor); this.cur = null;
 
     const o = this.ctl = new OrbitControls(this.cam, canvas); Object.assign(o, { enableDamping: true, dampingFactor: .09, minPolarAngle: .02, maxPolarAngle: 1.22, minAzimuthAngle: -1.1, maxAzimuthAngle: 1.1, minDistance: 9, maxDistance: 62, rotateSpeed: .55, zoomSpeed: .8, panSpeed: .7, screenSpacePanning: false }); o.touches.TWO = THREE.TOUCH.DOLLY_PAN;
-    o.addEventListener('start', () => { this.moved = true; this.camTween = null; }); o.addEventListener('change', () => { this.busy = performance.now(); const t = o.target; t.x = THREE.MathUtils.clamp(t.x, -7, 7); t.z = THREE.MathUtils.clamp(t.z, -7, 9); t.y = 0; });
+    this.grabs = 0; o.addEventListener('start', () => { this.moved = true; this.grabs++; this.camTween = null; }); o.addEventListener('change', () => { this.busy = performance.now(); const t = o.target; t.x = THREE.MathUtils.clamp(t.x, -7, 7); t.z = THREE.MathUtils.clamp(t.z, -7, 9); t.y = 0; });
     this.bindPointer(); addEventListener('resize', () => this.resize()); this.resize();
     this.t0 = performance.now(); this.busy = 0; this.slow = 0; this.loop = this.loop.bind(this); r.setAnimationLoop(this.loop);
+  }
+
+  setTheme(k) {
+    const T = THEMES[k] || THEMES.cafe, b = buildTheme(THEMES[k] ? k : 'cafe'); if (this.theme) this.s.remove(this.theme.g); this.theme = b; this.s.add(b.g);
+    const m = this.room.table.material; m.map = b.table; m.needsUpdate = true; const w = this.room.wall.material; w.map = b.wall; w.needsUpdate = true; this.room.floor.material.color.set(T.bg);
+    this.s.background.set(T.bg); this.s.fog.color.set(T.fog); this.hemi.color.set(T.hemi[0]); this.hemi.groundColor.set(T.hemi[1]); this.hemi.intensity = T.hemi[2]; this.key.color.set(T.key[0]); this.key.intensity = T.key[1]; this.rim.color.set(T.rim[0]); this.rim.intensity = T.rim[1]; this.r.toneMappingExposure = T.exp; this.dirty = true; this.busy = performance.now();
+  }
+  setSkin(k) {
+    const S = SKINS[k] || SKINS.maple, c = wood({ w: 256, h: 256, ...S.body, lines: 60, alpha: .16 }); this.tileMat.forEach((m, i) => { m.map?.dispose(); m.map = tex(c); m.color.set(S.tint[i]); m.needsUpdate = true; });
+    setInk(S.ink, S.blank); for (const t of this.s.children) if (t.userData.l) this.letter(t, t.userData.l, t.userData.b); this.dirty = true; this.busy = performance.now();
   }
 
   // ---------- วงรอบวาดภาพ ----------
   loop(now) {
     const dt = Math.min(.05, (now - (this.prev ?? now)) / 1000);
-    const active = this.tweens.length || this.drag || this.confetti || this.camTween || this.home || now - this.busy < 350;
+    const active = this.tweens.length || this.finaleFx || this.others.some(o => o?.char?.userData.moving) || this.drag || this.confetti || this.camTween || this.home || now - this.busy < 350;
     // ตอนภาพนิ่ง: วาดห่างขึ้นเพื่อประหยัดแบต แต่ใช้ความละเอียดเต็มจอเสมอ ตัวหนังสือจึงคม
     if (!active && (this.skip = ((this.skip || 0) + 1) % (this.ratio < this.full ? 6 : 2))) return;
     this.sharp(active ? this.ratio : this.full); if (active && this.was) this.gauge(now - (this.prev ?? now), true); this.was = active; this.prev = now; this.step(now, dt); this.r.render(this.s, this.cam);
@@ -69,7 +80,8 @@ export class Table {
     if (this.camTween) { const c = this.camTween, k = Math.min(1, (now - c.at) / c.dur), e = EASE.io(k); this.cam.position.lerpVectors(c.p0, c.p1, e); this.ctl.target.lerpVectors(c.t0, c.t1, e); this.off = [0, 1].map(i => c.o0[i] + (c.o1[i] - c.o0[i]) * e); this.applyOffset(); if (k === 1) this.camTween = null; }
     if (this.home && !calm) { const a = Math.sin(t * .12) * .4; this.cam.position.set(Math.sin(a) * 25, 15, Math.cos(a) * 25 - 1); this.cam.lookAt(0, 0, 0); this.ctl.target.set(0, 0, 0); } else this.ctl.update();
     if (this.drag) { const d = this.drag, m = d.tile; d.v.lerp(d.to.clone().sub(m.position), .4); m.position.lerp(d.to, 1 - .0000001 ** Math.min(dt * 1.4, 1)); m.rotation.set(THREE.MathUtils.clamp(d.v.z * .35, -.5, .5), 0, THREE.MathUtils.clamp(-d.v.x * .35, -.5, .5)); m.scale.lerp(V(1.12, 1.12, 1.12), .25); this.dirty = true; }
-    if (!calm) { this.cup.userData.tick(t); this.candle.userData.tick(t); } if (this.cursor.visible) this.cursor.material.opacity = .65 + Math.sin(t * 5) * .3;
+    if (!calm) this.theme.tick(t); for (const o of this.others) if (o?.char) { if (o.char.userData.tick(calm ? 0 : t) && !calm) this.dirty = true; }
+    if (this.finaleFx) this.finaleFx(t, dt); if (this.cursor.visible) this.cursor.material.opacity = .65 + Math.sin(t * 5) * .3;
     for (const m of this.marks) if (m.userData.pulse) m.material.opacity = .5 + Math.sin(t * 6) * .35;
     if (this.confetti) this.stepConfetti(dt);
     this.syncRack();
@@ -86,7 +98,7 @@ export class Table {
     this.myRack.scale.set(RACK * this.rs + .5, this.rs * .92, this.rs * .92); this.myRack.position.z = this.rz; this.slots.forEach((t, k) => t && !t.userData.fly && this.snap(t, this.slotXf(k))); this.dirty = true; this.busy = performance.now();
     if (!keep) this.fit(this.mode || 'play', 0);
   }
-  setInset(i) { if (JSON.stringify(i) !== JSON.stringify(this.inset)) { this.inset = i; this.resize(true); if (!this.moved) this.fit(this.mode || 'play', 300); } }
+  setInset(i) { if (JSON.stringify(i) !== JSON.stringify(this.inset)) { this.inset = i; this.resize(true); if (!this.moved && !this.following && !this.finaleFx) this.fit(this.mode || 'play', 300); } }
   applyOffset() { const [x, y] = this.off || [0, 0]; this.cam.setViewOffset(this.W, this.H, x, y, this.W, this.H); }
   fit(mode = 'play', dur = 900) { // หาระยะกล้องที่เห็นกระดานและแป้นของเราพอดีพื้นที่ว่าง
     const was = this.mode; this.mode = mode; this.moved = false; if ((was === 'top') !== (mode === 'top')) this.slots.forEach((t, k) => t && !t.userData.fly && this.fly(t, this.slotXf(k), { dur: Math.max(1, dur * .6), h: 0 })); const st = this.sticky, i = this.inset, fw = this.W - i.l - i.r, fh = this.H - i.t - i.b;
@@ -98,6 +110,14 @@ export class Table {
     const o1 = [((box[0] + box[1]) / 2 * .5 + .5) * this.W - (i.l + fw / 2), (.5 - (box[2] + box[3]) / 4) * this.H - (i.t + fh / 2)], p1 = tgt.clone().addScaledVector(dir, hi);
     this.home = false; if (!dur) { this.camTween = null; this.cam.position.copy(p1); this.ctl.target.copy(tgt); this.off = o1; this.applyOffset(); this.ctl.update(); return; }
     this.camTween = { at: performance.now(), dur, p0: this.cam.position.clone(), p1, t0: this.ctl.target.clone(), t1: tgt, o0: this.off || [0, 0], o1 };
+  }
+  // กล้องซูมตามคำที่เพิ่งลง แล้วถอยกลับที่เดิม ถ้าผู้เล่นจับกล้องเองจะไม่แย่ง
+  follow(cells) {
+    if (!this.followOn || calm || this.drag || this.pending.size || this.home) return () => {};
+    const p0 = this.cam.position.clone(), t0 = this.ctl.target.clone(), moved = this.moved, g = this.grabs, c = cells.reduce((a, i) => a.add(cellPos(i)), V(0, 0, 0)).divideScalar(cells.length); c.y = 0;
+    const t1 = t0.clone().lerp(c, .85), dir = p0.clone().sub(t0), d = Math.max(14, dir.length() * .62), go = (p1, t1, dur) => { this.camTween = { at: performance.now(), dur, p0: this.cam.position.clone(), p1, t0: this.ctl.target.clone(), t1, o0: this.off || [0, 0], o1: this.off || [0, 0] }; };
+    this.following = true; go(t1.clone().addScaledVector(dir.normalize(), d), t1, 1000);
+    return () => { this.following = false; if (g !== this.grabs || this.home) return; if (moved) go(p0, t0, 850); else this.fit(this.mode || 'play', 850); };
   }
   goHome(shift = 0) { this.home = true; this.camTween = null; this.moved = false; this.off = [-shift, 0]; this.applyOffset(); if (calm) { this.cam.position.set(6, 15, 24); this.ctl.target.set(0, 0, 0); this.ctl.update(); } }
 
@@ -128,20 +148,24 @@ export class Table {
   shakeBag() { return this.tween(420, (_, k) => { this.bag.rotation.z = Math.sin(k * 26) * .07 * (1 - k); this.bag.scale.set(1 + Math.sin(k * Math.PI) * .05, 1 - Math.sin(k * Math.PI) * .07, 1 + Math.sin(k * Math.PI) * .05); }); }
 
   clear() {
-    this.flush(); this.endDrag(); for (const t of [...this.board.values(), ...this.pending.values(), ...this.slots.filter(Boolean), ...this.others.flatMap(o => o ? [...o.tiles, o.rack] : [])]) this.s.remove(t);
+    this.endFinale(); this.flush(); this.endDrag(); for (const t of [...this.board.values(), ...this.pending.values(), ...this.slots.filter(Boolean), ...this.others.flatMap(o => o ? [...o.tiles, o.rack, o.char] : [])]) this.s.remove(t);
     this.board.clear(); this.pending.clear(); this.slots.fill(null); this.others = []; this.sel = null; this.mark([]); this.setCursor(null); this.stopConfetti(); this.dirty = true;
   }
   demo() { // คำที่โชว์หน้าแรก
     this.clear(); let k = 0; const put = (w, r, c, d) => [...w].forEach((l, i) => { const p = d ? (r + i) * N + c : r * N + c + i; if (this.board.has(p)) return; const t = this.make(l); this.snap(t, this.cellXf(p)); this.board.set(p, t); if (!calm) { t.position.y = 14; this.fly(t, this.cellXf(p), { dur: 520, h: 0, delay: 300 + k++ * 55, sound: 'place', ease: 'out' }); } });
     put('CROSSWORD', 7, 3); put('COFFEE', 6, 5, 1); put('WORDS', 4, 11, 1);
   }
-  seats(me, n) { // จัดที่นั่งคู่แข่งรอบโต๊ะ
-    for (const o of this.others) if (o) { o.tiles.forEach(t => this.s.remove(t)); this.s.remove(o.rack); }
+  seats(me, players) { // จัดที่นั่งคู่แข่งรอบโต๊ะ
+    const n = players.length;
+    for (const o of this.others) if (o) { o.tiles.forEach(t => this.s.remove(t)); this.s.remove(o.rack, o.char); }
     this.others = new Array(n).fill(null); const angs = { 2: [Math.PI], 3: [-Math.PI / 2, Math.PI / 2], 4: [-Math.PI / 2, Math.PI, Math.PI / 2] }[n] || [];
-    angs.forEach((a, k) => { const rack = P.buildRack(1); rack.scale.set(7.6, 1, 1); rack.rotation.y = a; rack.position.copy(V(0, P.TABLE_Y, 9.9).applyAxisAngle(Y, a)); this.s.add(rack); this.others[(me + 1 + k) % n] = { a, rack, tiles: [] }; });
+    angs.forEach((a, k) => { const rack = P.buildRack(1); rack.scale.set(7.6, 1, 1); rack.rotation.y = a; rack.position.copy(V(0, P.TABLE_Y, 9.9).applyAxisAngle(Y, a)); this.s.add(rack); const i = (me + 1 + k) % n, char = buildCharacter(players[i].char), [cx, cz] = { 2: [[11.4, -6.4]], 3: [[-12.6, 5.6], [11.4, -6.4]], 4: [[-12.6, 5.6], [10.2, -9.6], [12.2, -5.6]] }[n][k]; char.position.set(cx, P.TABLE_Y, cz); char.rotation.order = 'YXZ'; char.rotation.y = Math.atan2(-cx * .55, 14 - cz); char.rotation.x = -.3; char.scale.setScalar(1.18); this.s.add(char); this.others[i] = { a, rack, tiles: [], char }; });
     // ของตกแต่งหลบแป้นด้านข้าง
-    const side = n > 2 ? 1.6 : 0; this.bag.position.x = -12.6 - side; this.pad.position.x = -13.3 - side; this.clock.position.x = 12.9 + side; this.cup.position.x = 13.2 + side; this.dirty = true;
+    const side = n > 2 ? 1.6 : 0; this.bag.position.x = n > 2 ? -16.6 : -12.6; this.bag.position.z = n > 2 ? 9 : 6.2; this.pad.position.x = -13.3 - side; this.clock.position.x = 12.9 + side; this.theme.g.position.x = 0; this.dirty = true;
   }
+  mood(i, m, ms) { this.others[i]?.char?.userData.mood(m, ms); }
+  think(i) { this.others.forEach((o, k) => o?.char?.userData.active(k === i)); }
+  charAt(i) { const c = this.others[i]?.char; if (!c) return null; const q = c.position.clone().add(V(0, 4.6, 0)).project(this.cam), x = (q.x + 1) * this.W / 2, y = (1 - q.y) * this.H / 2, mid = (1 - c.position.clone().add(V(0, 1.6, 0)).project(this.cam).y) * this.H / 2; return x > 60 && x < this.W - 60 && mid > 50 && y < this.H - 60 ? [x, Math.max(y, 62)] : null; }
   otherXf(o, k) { return this.rackXf(k, RACK, o.a, 1.02, 9.9); }
   fillOther(pi, n, anim = true) {
     const o = this.others[pi]; if (!o) return; const all = [];
@@ -200,20 +224,33 @@ export class Table {
     m.frustumCulled = false; this.s.add(m); this.confetti = { m, ps, age: 0 };
   }
   stepConfetti(dt) { const { m, ps } = this.confetti, x = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = V(1, 1, 1); this.confetti.age += dt; ps.forEach((c, i) => { if (c.p.y > -.5) { c.v.y -= 13 * dt; c.v.multiplyScalar(1 - 1.1 * dt); c.p.addScaledVector(c.v, dt); c.r.addScaledVector(c.w, dt); } else c.p.y = -.52; x.compose(c.p, q.setFromEuler(e.set(c.p.y > -.5 ? c.r.x : Math.PI / 2, c.r.y, 0)), one); m.setMatrixAt(i, x); }); m.instanceMatrix.needsUpdate = true; if (this.confetti.age > 7) this.stopConfetti(); }
+  // ---------- ฉากจบ ----------
+  async finale(title, names) { // เบี้ยบนกระดานกระจาย ถ้วยรางวัลขึ้น แล้วเบี้ยเรียงเป็นชื่อผู้ชนะ
+    this.endFinale(); this.setCursor(null); this.mark([]); this.locked = true; const ts = [...this.board.values()], mine = this.finaleTiles = []; this.board.clear();
+    const cup = this.cupMesh = P.buildTrophy(), sp = this.spot = new THREE.SpotLight('#ffe2a8', 0, 60, .5, .6, 1.2); cup.position.set(0, 0, -3.6); cup.scale.setScalar(.001); sp.position.set(0, 24, 6); sp.target = cup; this.s.add(cup, sp);
+    let spin = 0; this.finaleFx = (t, dt) => { spin += dt; cup.rotation.y = calm ? 0 : Math.sin(spin * .9) * .7; this.dirty = true; };
+    const w = this.W / this.H < .92 ? 1.75 : 1.14, p1 = V(0, 12.5 * w, 20 * w), t1 = V(0, 1.9, -.6); this.mode = 'end'; this.moved = false; this.camTween = { at: performance.now(), dur: calm ? 1 : 1500, p0: this.cam.position.clone(), p1, t0: this.ctl.target.clone(), t1, o0: this.off || [0, 0], o1: [0, 0] };
+    ts.forEach((t, j) => { const a = Math.random() * 6.3, r = 17 + Math.random() * 9; this.fly(t, { p: V(Math.cos(a) * r, 1, Math.sin(a) * r * .7), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(a, a * 2, a)), s: .6 }, { dur: 900, h: 7, delay: j * 9 }).then(() => this.kill(t)); }); sfx('bag'); await this.wait(650);
+    this.tween(900, e => { cup.scale.setScalar(Math.max(.001, e * 1.25)); sp.intensity = e * 900; }, { ease: 'back' }); const seg = s => 'Segmenter' in Intl ? [...new Intl.Segmenter('th', { granularity: 'grapheme' }).segment(s)].map(x => x.segment) : [...s];
+    const room = Math.min(14.6, 1.66 * Math.tan(this.cam.fov * Math.PI / 360) * p1.distanceTo(t1) * this.W / this.H), rows = [title, ...names.slice(0, 2)].map(seg), all = []; let k = 0; await this.wait(500);
+    rows.forEach((g, r) => { const s = Math.min(r ? 1.45 : 1.2, room / g.length), z = 1 + r * 2.3; g.forEach((ch, i) => { if (ch === ' ') return; const t = this.make(' '); t.children[0].visible = true; t.children[0].material = nameMaterial(ch); t.userData = { fly: 0 }; const x = { p: V((i - (g.length - 1) / 2) * s, .1 + .14 * s, z), q: new THREE.Quaternion().setFromAxisAngle(X, .22), s: s * .95 }; t.position.set(x.p.x, 15, z); t.scale.setScalar(s); mine.push(t); all.push(this.fly(t, x, { dur: 560, h: 0, delay: k++ * 85, sound: 'place', ease: 'out' })); }); });
+    await Promise.all(all); if (this.finaleTiles !== mine) return; this.burst(320); mine.forEach((t, i) => this.tween(420, (_, q) => { t.position.y += Math.sin(q * Math.PI * 2) * .06; }, { delay: i * 40 })); await this.wait(2600);
+  }
+  endFinale() { if (!this.finaleFx) return; this.finaleFx = null; for (const t of this.finaleTiles) this.s.remove(t); this.finaleTiles = []; this.s.remove(this.cupMesh, this.spot); this.spot.dispose(); if (this.mode === 'end') this.mode = 'play'; this.dirty = true; }
   stopConfetti() { if (this.confetti) { this.s.remove(this.confetti.m); this.confetti.m.dispose(); this.confetti = null; } }
 
   // ---------- เล่นเหตุการณ์ในเกม ----------
   async animate(ev, me, landed = () => {}) {
     this.busy = performance.now();
     if (ev.t === 'play') {
-      const cells = ev.tiles.map(t => t.i);
+      const cells = ev.tiles.map(t => t.i), back = this.follow(ev.cells || cells);
       if (ev.pi === me) { for (const t of ev.tiles) { const q = this.pending.get(t.i); if (q) { this.pending.delete(t.i); q.userData = { l: t.l, b: t.b, fly: q.userData.fly }; this.board.set(t.i, q); } } this.mark([]); }
       else {
         const o = this.others[ev.pi], all = []; cells.forEach(i => this.bump(i));
         ev.tiles.slice().sort((a, b) => a.i - b.i).forEach((m, j) => { const t = o?.tiles.splice(Math.random() * o.tiles.length | 0, 1)[0] || this.make(' '); this.letter(t, m.l, m.b); this.board.set(m.i, t); all.push(this.fly(t, this.cellXf(m.i), { dur: PACE.fly, delay: j * PACE.tile, h: 3, spin: .5, sound: 'place' }).then(() => landed(m.i))); }); await Promise.all(all);
       }
       const seq = (ev.cells || ev.tiles.map(t => t.i)).slice().sort((a, b) => a - b), beat = ev.pi === me ? 170 : 95; if (ev.cells) this.mark([{ cells: ev.cells, color: '#ffd27a', pulse: true }]); seq.forEach((i, j) => { const t = this.board.get(i); if (t) this.tween(260, (_, k) => { if (!t.userData.fly) t.position.y = .1 + Math.sin(k * Math.PI) * .5; }, { delay: j * beat, start: () => { sfx('step', j); landed(i); } }); });
-      await this.wait(seq.length * beat + 200); landed(-1); sfx(ev.bingo ? 'bingo' : 'score', ev.score); if (ev.bingo) this.burst(); this.float('+' + ev.score, seq.length > 1 && seq[1] - seq[0] >= N ? seq[0] : seq[seq.length >> 1], ev.bingo ? '#ffd27a' : '#ffb27a', ev.bingo ? 1.4 : 1); await this.wait(ev.bingo ? 1700 : 1100); this.mark([]);
+      await this.wait(seq.length * beat + 200); landed(-1); sfx(ev.bingo ? 'bingo' : 'score', ev.score); if (ev.bingo) this.burst(); this.float('+' + ev.score, seq.length > 1 && seq[1] - seq[0] >= N ? seq[0] : seq[seq.length >> 1], ev.bingo ? '#ffd27a' : '#ffb27a', ev.bingo ? 1.4 : 1); await this.wait(ev.bingo ? 1700 : 1100); this.mark([]); back();
     } else if (ev.t === 'challenge') {
       sfx('challenge'); if (ev.won) { this.mark(ev.tiles.map(t => ({ cells: [t.i], color: '#ff6b5e', pulse: true }))); await this.wait(900); this.mark([]); sfx('bad'); const o = this.others[ev.target]; ev.tiles.forEach(m => { const t = this.board.get(m.i); if (!t) return; this.board.delete(m.i); if (o) { this.letter(t, ' '); this.fly(t, this.otherXf(o, o.tiles.length), { h: 2.5 }); o.tiles.push(t); } else { this.fly(t, this.bagXf(), { h: 2.5 }).then(() => this.kill(t)); } }); await this.wait(500); } else await this.wait(700);
     } else if (ev.t === 'exchange' && ev.pi !== me) { const o = this.others[ev.pi]; if (o) { sfx('swap'); this.shakeBag(); await Promise.all(o.tiles.splice(0, ev.n).map((t, j) => this.fly(t, this.bagXf(), { delay: j * 70, h: 3 }).then(() => this.kill(t)))); } }

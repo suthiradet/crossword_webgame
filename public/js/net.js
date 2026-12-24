@@ -34,7 +34,7 @@ export class Local {
   start() { this.push({ t: 'start' }); }
   push(ev) { this.save(); this.on({ t: 'game', ev, view: this.g.view(this.me), local: true }); this.think(); }
   save() { mem.set('local', this.g.over || this.dead ? null : JSON.stringify({ g: this.g.pause(), seats: this.seats, opts: this.opts })); }
-  think() { clearTimeout(this.timer); const g = this.g, i = g.turn, s = this.seats[i]; if (g.over || this.dead || !s.bot) return; this.timer = setTimeout(() => { if (this.g !== g || this.dead) return; const ev = botAct(g, i, s.bot, this.dicts); this.push(ev); }, (this.busy?.() ? 1500 : 0) + showMs(g.log.at(-1)) + 900 + Math.random() * 1500); }
+  think() { clearTimeout(this.timer); const g = this.g, i = g.turn, s = this.seats[i]; if (g.over || this.dead || !s.bot) return; const turn = this.thinking = {}, alive = () => this.g === g && !this.dead && this.thinking === turn; this.timer = setTimeout(async () => { if (!alive()) return; const ev = await botAct(g, i, s.bot, this.dicts, alive); if (ev) this.push(ev); }, (this.busy?.() ? 1500 : 0) + showMs(g.log.at(-1)) + 900 + Math.random() * 1500); }
   send(m) {
     const g = this.g, i = this.me; if (m.t === 'again') { this.begin(); this.last = undefined; return this.start(); }
     if (m.t === 'hint') { const r = g.hint(i); return this.on(r.ok ? { t: 'hint', moves: r.moves, left: r.left } : { t: 'err', err: r.err }); }

@@ -134,3 +134,11 @@ test('ตกลงจบเกม: ไม่หักเบี้ยที่เ
   const s = g.players.map(p => p.score); assert.ok(g.end(0).ok); assert.equal(g.over.reason, 'agreed'); assert.deepEqual(g.players.map(p => p.score), s); assert.equal(g.end(1).err, 'over');
   const v = g.view(0); assert.equal(v.hist.length, 6); assert.ok(v.hist.every(h => h.rack.length === 7 && v.log.some(e => e.seq === h.seq && e.pi === h.pi)));
 });
+test('บอทคิดเป็นช่วงสั้นๆ ได้ตาเดินเดียวกัน และไม่บล็อกงานอื่น', async () => {
+  const { choosing, soon } = await import('../public/shared/engine.js');
+  const bd = Array(225).fill(null); [...'STARE'].forEach((l, k) => { bd[110 + k] = { l, b: false }; });
+  const rack = [...'??ERSTA'], one = chooseMove(bd, rack, 50, 3, D); let gap = 0, last = performance.now();
+  const beat = setInterval(() => { const n = performance.now(); gap = Math.max(gap, n - last); last = n; }, 1);
+  const two = await soon(choosing(bd, rack, 50, 3, D)); clearInterval(beat);
+  assert.deepEqual(two, one); assert.ok(gap < 150, 'ค้างนาน ' + gap.toFixed(0) + ' ms');
+});

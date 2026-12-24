@@ -1,7 +1,7 @@
 // เก็บไฟล์เกมไว้ในเครื่อง: เล่นกับบอทได้แม้ไม่มีเน็ต และเปิดเกมได้ทันทีระหว่างรอเซิร์ฟเวอร์ตื่น
 // เก็บเฉพาะไฟล์ที่เซิร์ฟเวอร์ของเกมส่งมาเอง (หัวข้อ x-app) จึงไม่เก็บหน้ารอของผู้ให้บริการ
-const CACHE = 'cafe-v1.1';
-const CORE = ['./', 'style.css', 'icon.svg', 'manifest.json', 'js/main.js', 'js/net.js', 'js/scene.js', 'js/props.js', 'js/textures.js', 'js/themes.js', 'js/characters.js', 'js/recap.js', 'js/audio.js', 'js/guide.js', 'shared/engine.js', 'shared/game.js', 'shared/bot.js', 'shared/options.js', 'shared/thai.js', 'shared/full.txt', 'shared/common.txt', 'shared/avoid.txt', 'shared/thai.txt', 'vendor/three.module.js', 'vendor/three.core.js', 'vendor/OrbitControls.js', 'vendor/RoundedBoxGeometry.js', 'vendor/RoomEnvironment.js'];
+const CACHE = 'cafe-v1.1.1';
+const CORE = ['./', 'style.css', 'icon.svg', 'manifest.json', 'js/main.js', 'js/net.js', 'js/scene.js', 'js/quality.js', 'js/props.js', 'js/textures.js', 'js/themes.js', 'js/characters.js', 'js/recap.js', 'js/audio.js', 'js/guide.js', 'shared/engine.js', 'shared/game.js', 'shared/bot.js', 'shared/options.js', 'shared/thai.js', 'shared/full.txt', 'shared/common.txt', 'shared/avoid.txt', 'shared/thai.txt', 'vendor/three.module.js', 'vendor/three.core.js', 'vendor/OrbitControls.js', 'vendor/RoundedBoxGeometry.js', 'vendor/RoomEnvironment.js'];
 const ours = r => r && r.ok && r.headers.get('x-app') === 'cafe';
 const keep = async (key, r) => { if (ours(r)) await (await caches.open(CACHE)).put(key, r.clone()); return r; };
 self.addEventListener('install', e => e.waitUntil(Promise.allSettled(CORE.map(async u => keep(u, await fetch(u, { cache: 'no-cache' })))).then(() => self.skipWaiting())));

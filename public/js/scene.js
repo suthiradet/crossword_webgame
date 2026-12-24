@@ -15,6 +15,7 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z), Y = V(0, 1, 0), X = V(1, 0, 0
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE = { io: t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2, out: t => 1 - (1 - t) ** 3, back: t => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2, lin: t => t };
 const cellPos = i => V(i % N - 7, .1, ((i / N) | 0) - 7);
+import { pickRatio } from './quality.js';
 const FLAT = new THREE.Quaternion();
 
 export class Table {
@@ -44,7 +45,7 @@ export class Table {
 
     const o = this.ctl = new OrbitControls(this.cam, canvas); Object.assign(o, { enableDamping: true, dampingFactor: .09, minPolarAngle: .02, maxPolarAngle: 1.22, minAzimuthAngle: -1.1, maxAzimuthAngle: 1.1, minDistance: 9, maxDistance: 62, rotateSpeed: .55, zoomSpeed: .8, panSpeed: .7, screenSpacePanning: false }); o.touches.TWO = THREE.TOUCH.DOLLY_PAN;
     this.grabs = 0; o.addEventListener('start', () => { this.moved = true; this.grabs++; this.camTween = null; }); o.addEventListener('change', () => { this.busy = performance.now(); const t = o.target; t.x = THREE.MathUtils.clamp(t.x, -7, 7); t.z = THREE.MathUtils.clamp(t.z, -7, 9); t.y = 0; });
-    this.bindPointer(); addEventListener('resize', () => this.resize()); this.resize();
+    this.bindPointer(); addEventListener('resize', () => { this.resize(); this.n = 0; }); this.resize();
     this.t0 = performance.now(); this.busy = 0; this.slow = 0; this.loop = this.loop.bind(this); r.setAnimationLoop(this.loop);
   }
 
@@ -62,14 +63,25 @@ export class Table {
   loop(now) {
     const dt = Math.min(.05, (now - (this.prev ?? now)) / 1000);
     const active = this.tweens.length || this.finaleFx || this.others.some(o => o?.char?.userData.moving) || this.drag || this.confetti || this.camTween || this.home || now - this.busy < 350;
-    // ตอนภาพนิ่ง: วาดห่างขึ้นเพื่อประหยัดแบต แต่ใช้ความละเอียดเต็มจอเสมอ ตัวหนังสือจึงคม
-    if (!active && (this.skip = ((this.skip || 0) + 1) % (this.ratio < this.full ? 6 : 2))) return;
-    this.sharp(active ? this.ratio : this.full); if (active && this.was) this.gauge(now - (this.prev ?? now), true); this.was = active; this.prev = now; this.step(now, dt); this.r.render(this.s, this.cam);
+    if (!active && now - (this.prev ?? 0) < 30) return; // ภาพนิ่ง: วาดราว 30 ภาพ/วินาทีก็พอ ประหยัดแบต
+    this.n = (this.n || 0) + 1; if (this.n === 12 || this.n === 150 && this.ratio < this.full) this.tune(true);
+    if (active && this.was) this.gauge(now, now - (this.prev ?? now)); this.was = active; this.prev = now; this.step(now, dt); this.r.render(this.s, this.cam);
   }
-  sharp(q) { if (this.pr === q) return; this.pr = q; this.r.setPixelRatio(q); this.r.setSize(this.W, this.H, false); }
-  gauge(ms, active) { // เครื่องช้าให้ลดความละเอียดลงเอง
-    if (!active || ms > 400) return; this.slow = this.slow * .96 + ms * .04; this.frames = (this.frames || 0) + 1;
-    if (this.frames > 90 && this.slow > 34) { this.frames = 0; this.slow = 16; if (this.key.shadow.mapSize.x <= 1024) this.ratio = Math.max(1, this.ratio * .85); else { this.key.shadow.mapSize.set(1024, 1024); this.key.shadow.map?.dispose(); this.key.shadow.map = null; this.dirty = true; } }
+  sharp() { const k = [this.ratio, this.W, this.H].join(); if (this.sized === k) return; this.sized = k; this.r.setPixelRatio(this.ratio); this.r.setSize(this.W, this.H, false); }
+  // ความละเอียดตัดสินจากเวลาที่การ์ดจอใช้วาดจริง ไม่ใช่จำนวนภาพต่อวินาที
+  // เพราะเบราว์เซอร์ในโหมดประหยัดพลังงานล็อกที่ 30 ภาพ/วินาทีเองทั้งที่เครื่องยังว่าง ลดความละเอียดไปก็ไม่เร็วขึ้น
+  cost() {
+    const gl = this.r.getContext(), px = new Uint8Array(4); let best = Infinity;
+    for (let i = 0; i < 6 && best > 5; i++) { const t = performance.now(); this.r.render(this.s, this.cam); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const ms = performance.now() - t; if (i > 1) best = Math.min(best, ms); if (ms > 120 && i > 1) break; }
+    return best;
+  }
+  tune(fresh) {
+    if (document.hidden) return; if (fresh) { this.ratio = this.full; this.sharp(); }
+    const q = pickRatio(this.ratio, this.cost()); if (q === this.ratio) return; this.ratio = q; this.sharp();
+    const m = this.key.shadow; if (m.mapSize.x > 1024) { m.mapSize.set(1024, 1024); m.map?.dispose(); m.map = null; this.dirty = true; }
+  }
+  gauge(now, ms) { // ช้ากว่า 25 ภาพ/วินาทีต่อเนื่อง ค่อยวัดการ์ดจอใหม่
+    if (ms > 400) return; this.slow = this.slow * .96 + ms * .04; if (this.slow > 40 && now - (this.tuned || 0) > 8000) { this.tuned = now; this.slow = 16; this.tune(); }
   }
   step(now, dt) {
     const t = (now - this.t0) / 1000;
@@ -79,7 +91,7 @@ export class Table {
     }
     if (this.camTween) { const c = this.camTween, k = Math.min(1, (now - c.at) / c.dur), e = EASE.io(k); this.cam.position.lerpVectors(c.p0, c.p1, e); this.ctl.target.lerpVectors(c.t0, c.t1, e); this.off = [0, 1].map(i => c.o0[i] + (c.o1[i] - c.o0[i]) * e); this.applyOffset(); if (k === 1) this.camTween = null; }
     if (this.home && !calm) { const a = Math.sin(t * .12) * .4; this.cam.position.set(Math.sin(a) * 25, 15, Math.cos(a) * 25 - 1); this.cam.lookAt(0, 0, 0); this.ctl.target.set(0, 0, 0); } else this.ctl.update();
-    if (this.drag) { const d = this.drag, m = d.tile; d.v.lerp(d.to.clone().sub(m.position), .4); m.position.lerp(d.to, 1 - .0000001 ** Math.min(dt * 1.4, 1)); m.rotation.set(THREE.MathUtils.clamp(d.v.z * .35, -.5, .5), 0, THREE.MathUtils.clamp(-d.v.x * .35, -.5, .5)); m.scale.lerp(V(1.12, 1.12, 1.12), .25); this.dirty = true; }
+    if (this.drag) { const d = this.drag, m = d.tile; d.v.lerp(d.to.clone().sub(m.position), .4); m.position.lerp(d.to, 1 - .0000001 ** Math.min(dt * 2.6, 1)); m.rotation.set(THREE.MathUtils.clamp(d.v.z * .35, -.5, .5), 0, THREE.MathUtils.clamp(-d.v.x * .35, -.5, .5)); m.scale.lerp(V(1.12, 1.12, 1.12), .25); this.dirty = true; }
     if (!calm) this.theme.tick(t); for (const o of this.others) if (o?.char) { if (o.char.userData.tick(calm ? 0 : t) && !calm) this.dirty = true; }
     if (this.finaleFx) this.finaleFx(t, dt); if (this.cursor.visible) this.cursor.material.opacity = .65 + Math.sin(t * 5) * .3;
     for (const m of this.marks) if (m.userData.pulse) m.material.opacity = .5 + Math.sin(t * 6) * .35;
@@ -93,7 +105,7 @@ export class Table {
 
   // ---------- กล้อง ----------
   resize(keep) {
-    const w = innerWidth, h = innerHeight; this.W = w; this.H = h; this.pr = 0; this.sharp(this.ratio); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
+    const w = innerWidth, h = innerHeight; this.W = w; this.H = h; this.sharp(); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
     const portrait = this.portrait = (w - this.inset.l - this.inset.r) / (h - this.inset.t - this.inset.b) < .92; this.rs = portrait ? 1.98 : 1.3; this.rz = portrait ? 10.7 : 10.1;
     this.myRack.scale.set(RACK * this.rs + .5, this.rs * .92, this.rs * .92); this.myRack.position.z = this.rz; this.slots.forEach((t, k) => t && !t.userData.fly && this.snap(t, this.slotXf(k))); this.dirty = true; this.busy = performance.now();
     if (!keep) this.fit(this.mode || 'play', 0);

@@ -178,9 +178,11 @@ export class Lobby {
     clearTimeout(r.botTimer); const g = r.game; if (!g || g.over) return;
     const i = g.turn, s = r.seats[i]; if (!s.bot) return;
     const { botMin, botMax } = this.times;
-    r.botTimer = setTimeout(() => {
-      if (r.game !== g || g.over || g.turn !== i) return;
-      this.push(r, botAct(g, i, s.bot, this.dicts)); this.think(r);
+    const turn = r.thinking = {}, alive = () => r.game === g && r.thinking === turn;
+    r.botTimer = setTimeout(async () => {
+      if (!alive() || g.over || g.turn !== i) return;
+      const ev = await botAct(g, i, s.bot, this.dicts, alive); if (!ev) return;
+      this.push(r, ev); this.think(r);
     }, (this.times.show ? showMs(g.log.at(-1)) : 0) + botMin + Math.random() * (botMax - botMin));
   }
   sweep() {

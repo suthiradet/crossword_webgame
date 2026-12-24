@@ -110,7 +110,16 @@ export function evaluate(board, tiles, dict = null) {
 }
 
 // ---------- หาตาเดินทั้งหมด (วิธีของ Appel และ Jacobson) ----------
-export function generate(board, rack, dict, limit = 60000) {
+const drain = g => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
+// คิดเป็นช่วงสั้นๆ แล้วปล่อยให้งานอื่นได้ทำ ภาพจึงไม่สะดุดและห้องอื่นบนเซิร์ฟเวอร์ไม่ต้องรอ
+export async function soon(g, slice = 6) {
+  for (let t = performance.now(); ;) {
+    const r = g.next(); if (r.done) return r.value;
+    if (performance.now() - t > slice && !globalThis.document?.hidden) { await new Promise(f => setTimeout(f)); t = performance.now(); }
+  }
+}
+export const generate = (board, rack, dict, limit) => drain(scan(board, rack, dict, limit));
+export function* scan(board, rack, dict, limit = 60000) {
   const moves = [], seen = new Set(), empty = !board.some(Boolean);
   const cnt = new Array(27).fill(0);
   for (const l of rack) cnt[l === '?' ? 26 : l.charCodeAt(0) - 65]++;
@@ -181,6 +190,7 @@ export function generate(board, rack, dict, limit = 60000) {
       };
       for (let a = 0; a < N; a++) {
         if (!anchor[a]) continue;
+        yield;
         if (a && L[a - 1] >= 0) {
           let s = a; while (s && L[s - 1] >= 0) s--;
           let node = dict.root, ok = true;
@@ -209,10 +219,11 @@ export function without(rack, tiles) {
   return r;
 }
 // level 1 ง่าย, 2 กลาง, 3 เก่ง   คืน {type:'play',tiles} | {type:'exchange',letters} | {type:'pass'}
-export function chooseMove(board, rack, bagLeft, level, dicts, rng = Math.random) {
+export const chooseMove = (...a) => drain(choosing(...a));
+export function* choosing(board, rack, bagLeft, level, dicts, rng = Math.random) {
   const clean = m => m.words.every(w => !dicts.avoid.has(w.w));
-  const moves = generate(board, rack, level === 3 ? dicts.full : dicts.common).filter(clean);
-  if (!moves.length && level < 3) moves.push(...generate(board, rack, dicts.full).filter(clean).slice(-3));
+  const moves = (yield* scan(board, rack, level === 3 ? dicts.full : dicts.common)).filter(clean);
+  if (!moves.length && level < 3) moves.push(...(yield* scan(board, rack, dicts.full)).filter(clean).slice(-3));
   if (moves.length) {
     if (level === 1) {
       const soft = moves.filter(m => m.score <= 16 && !m.bingo), pool = soft.length ? soft.slice(0, 25) : moves.slice(-8);

@@ -1,5 +1,5 @@
 // สรุปหลังเกม: เล่นย้อนทุกตาเพื่อหาคำที่ดีกว่า และวาดกราฟคะแนน
-import { evaluate, generate } from '../shared/engine.js';
+import { evaluate, scan, soon } from '../shared/engine.js';
 
 export const HUES = ['#d95f36', '#1f9c8a', '#c08a1e', '#9a6fe0']; // ผ่านการตรวจตาบอดสีบนพื้น #2b1b22
 const str = b => b.map(t => !t ? '.' : t.b ? t.l.toLowerCase() : t.l).join('');
@@ -10,7 +10,7 @@ export async function analyse(v, dicts, tick = () => {}) {
   for (const [k, e] of evs.entries()) {
     if (e.t === 'challenge') { if (e.won && last) { for (const t of e.tiles) board[t.i] = null; cum[e.target] += e.score; last.undone = true; last.cum = cum.slice(); } continue; }
     const rack = racks.get(e.seq), T = { n: out.length + 1, pi: e.pi, t: e.t, score: e.score || 0, w: e.words?.[0].w || '', bingo: e.bingo, before: str(board), best: null };
-    if (rack) { const m = generate(board, rack, dicts.common).find(m => m.words.every(w => !dicts.avoid.has(w.w))); if (m) T.best = { w: m.words[0].w, score: m.score, tiles: m.tiles, cells: m.words[0].cells }; }
+    if (rack) { const m = (await soon(scan(board, rack, dicts.common))).find(m => m.words.every(w => !dicts.avoid.has(w.w))); if (m) T.best = { w: m.words[0].w, score: m.score, tiles: m.tiles, cells: m.words[0].cells }; }
     if (e.t === 'play') { T.cells = evaluate(board, e.tiles).words[0]?.cells; for (const t of e.tiles) board[t.i] = { l: t.l, b: t.b }; cum[e.pi] += e.score; }
     T.cum = cum.slice(); out.push(T); last = T; if (k % 4 === 3) { tick(k / evs.length); await new Promise(r => setTimeout(r)); }
   }

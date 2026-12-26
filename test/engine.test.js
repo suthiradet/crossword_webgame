@@ -102,11 +102,11 @@ test('ชาเลนจ์: คำผิดถูกถอน คำถูก�
 });
 test('แลก ผ่าน เวลา ออกจากเกม และข้อมูลลับ', () => {
   let t = 0; const g = new Game([{ name: 'a' }, { name: 'b' }], { clock: 60 }, D, { rng: rng(9), now: () => t });
-  const a = g.turn; t += 125e3;
+  const a = g.turn; t += 25e3;
   assert.equal(g.play(1 - a, put('CAT', 7, 6)).err, 'turn');
   assert.ok(g.exchange(a, g.players[a].rack.slice(0, 3)).ok); assert.equal(g.players[a].rack.length, 7); assert.equal(g.bag.length, 86);
   for (let k = 0; k < 5; k++) g.pass(g.turn);
-  assert.equal(g.over.reason, 'stall'); assert.equal(g.over.rows[a].late, 20);
+  assert.equal(g.over.reason, 'stall');
   const v = JSON.stringify(g.view(a)); assert.ok(!/"bag":\[/.test(v));
   const h = new Game([{ name: 'a' }, { name: 'b' }, { name: 'c' }], {}, D); const q = h.turn;
   const vv = h.view(0); assert.ok(vv.players.every(p => !('rack' in p)));
@@ -141,4 +141,20 @@ test('บอทคิดเป็นช่วงสั้นๆ ได้ตา�
   const beat = setInterval(() => { const n = performance.now(); gap = Math.max(gap, n - last); last = n; }, 1);
   const two = await soon(choosing(bd, rack, 50, 3, D)); clearInterval(beat);
   assert.deepEqual(two, one); assert.ok(gap < 150, 'ค้างนาน ' + gap.toFixed(0) + ' ms');
+});
+test('หมดเวลา: คนนั้นหยุดเล่น คนอื่นเล่นต่อ ครบทุกคนแล้วจบและนับคะแนนทันที', () => {
+  let t = 0; const g = new Game([{ name: 'a' }, { name: 'b' }, { name: 'c' }], { clock: 60 }, D, { rng: rng(9), now: () => t });
+  const a = g.turn, b = (a + 1) % 3, c = (a + 2) % 3; g.players[a].score = 40;
+  t += 59e3; assert.ok(!g.timeout().ok); t += 1e3; assert.equal(g.timeout().ev.t, 'time');
+  assert.equal(g.turn, b); assert.equal(g.pass(a).err, 'turn'); assert.ok(g.view(a).players[a].timeup);
+  g.pass(b); assert.equal(g.turn, c); g.pass(c); assert.equal(g.turn, b, 'ข้ามคนที่หมดเวลา');
+  t += 60e3; assert.ok(g.timeout().ok); assert.equal(g.turn, c); assert.ok(!g.over);
+  g.players[c].rack = [...'CATERSX']; const m = chooseMove(g.board, g.players[c].rack, 50, 3, D); assert.ok(g.play(c, m.tiles).ok); assert.equal(g.turn, c, 'เหลือคนเดียวเล่นต่อได้');
+  t += 70e3; assert.ok(g.timeout().ok); assert.equal(g.over.reason, 'time'); assert.deepEqual(g.over.rows.map(r => r.minus), [0, 0, 0]); assert.equal(g.players[a].score, 40);
+  assert.ok(!g.timeout().ok);
+});
+test('หมดเวลาระหว่างรอยอมรับคำสุดท้าย ถือว่ายอมรับ และคนที่เหลืออยู่ออก เกมจบ', () => {
+  let t = 0; const g = new Game([{ name: 'a' }, { name: 'b' }], { clock: 60, mode: 'challenge' }, D, { rng: rng(9), now: () => t }), a = g.turn;
+  g.bag.length = 0; g.players[a].rack = [...'CAT']; assert.ok(g.play(a, put('CAT', 7, 6)).ok); assert.ok(g.final); t += 80e3; assert.ok(g.timeout().ok); assert.equal(g.over.reason, 'out'); assert.equal(g.over.out, a);
+  let u = 0; const h = new Game([{ name: 'a' }, { name: 'b' }, { name: 'c' }], { clock: 60 }, D, { rng: rng(9), now: () => u }); u += 60e3; h.timeout(); u += 60e3; h.timeout(); h.leave(h.turn); assert.equal(h.over.reason, 'time');
 });

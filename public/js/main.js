@@ -59,7 +59,7 @@ function goOnline(m) { session = online; online.retry(); online.connect(nameNow(
 
 const optsForm = (o, dis = '') => {
   const f = (name, legend, list, note = '') => `<fieldset><legend>${legend}</legend>${list.map(([v, t]) => `<label><input type="radio" name="${name}" value="${v}" ${String(o[name]) === String(v) ? 'checked' : ''} ${dis}><span>${t}</span></label>`).join('')}</fieldset>${note}`;
-  return `<div class="opts">${f('team', 'รูปแบบ', [[false, 'แยกกันเล่น'], [true, 'ทีม 2 ต่อ 2']])}${f('mode', 'การตรวจคำ', [['auto', 'ตรวจให้อัตโนมัติ'], ['challenge', 'ชาเลนจ์แบบแข่งขัน']], `<p class="note" data-note>${NOTE[o.mode]}</p>`)}${f('clock', 'เวลารวมต่อคน', [[0, 'ไม่จับเวลา'], [600, '10 นาที'], [900, '15 นาที'], [1320, '22 นาที']])}${f('hints', 'ตัวช่วยแนะนำคำต่อคน', [[0, 'ปิด'], [3, '3 ครั้ง'], [5, '5 ครั้ง'], [99, 'ไม่จำกัด']])}</div>`;
+  return `<div class="opts">${f('team', 'รูปแบบ', [[false, 'แยกกันเล่น'], [true, 'ทีม 2 ต่อ 2']])}${f('mode', 'การตรวจคำ', [['auto', 'ตรวจให้อัตโนมัติ'], ['challenge', 'ชาเลนจ์แบบแข่งขัน']], `<p class="note" data-note>${NOTE[o.mode]}</p>`)}${f('clock', 'เวลารวมต่อคน', [[0, 'ไม่จับเวลา'], [600, '10 นาที'], [900, '15 นาที'], [1320, '22 นาที']], '<p class="note">ใครหมดเวลาจะลงคำต่อไม่ได้ คนที่ยังมีเวลาเล่นต่อจนจบเกม</p>')}${f('hints', 'ตัวช่วยแนะนำคำต่อคน', [[0, 'ปิด'], [3, '3 ครั้ง'], [5, '5 ครั้ง'], [99, 'ไม่จำกัด']])}</div>`;
 };
 const NOTE = { auto: 'เห็นคะแนนและคำที่ผิดก่อนยืนยัน เหมาะกับมือใหม่', challenge: 'ระบบไม่บอกว่าคำถูกไหม คู่แข่งกดชาเลนจ์เพื่อตรวจได้' };
 const readOpts = el => { const g = n => el.querySelector(`[name=${n}]:checked`)?.value; return { mode: g('mode'), clock: +g('clock'), hints: +g('hints'), team: g('team') === 'true' }; };
@@ -77,7 +77,7 @@ function setupLocal() {
     noteFix(d); on($('ok'), () => { const names = [1, 2, 3, 4].map(i => $('p' + i).value.trim() || (i < 3 ? 'ผู้เล่น ' + i : '')).filter(Boolean).map(cleanName), seen = {}; const seats = names.map(n => ({ name: seen[n] ? `${n.slice(0, 13)} ${++seen[n]}` : (seen[n] = 1, n), bot: 0, char: (myChar + Object.keys(seen).length - 1) % CHARS.length })), o = readOpts(d); if (o.team && seats.length !== 4) return toast('แบบทีมต้องใส่ชื่อครบ 4 คน', 'bad'); closeModal(); runLocal(seats, o); });
   });
 }
-function runLocal(seats, opts, saved) { epoch++; dealing = false; session = new Local(onMsg, dicts, seats, opts, saved); session.busy = () => pendingMsgs > 1; V = null; saved ? session.push({ t: 'resume' }) : session.start(); }
+function runLocal(seats, opts, saved) { epoch++; dealing = false; session = new Local(onMsg, dicts, seats, opts, saved); session.busy = () => pendingMsgs > 1; session.held = () => pendingMsgs > 0; V = null; saved ? session.push({ t: 'resume' }) : session.start(); }
 
 // ---------- ห้องรอ ----------
 function drawLobby() {
@@ -115,7 +115,7 @@ async function onGame({ ev, view, local }) {
     view.players.forEach((p, i) => i !== view.me && table.fillOther(i, p.n)); lock(); await table.setRack(view.rack); dealing = false;
   } else {
     if (ev && view.seq !== old.seq) { const mine = ev.pi === old.me; if (!mine || ev.t !== 'play') V = { ...old, turn: -1 }; else V = { ...old, turn: -1 }; lock(); bar(); say(ev, view); let land; if (ev.t === 'play') { const w = evaluate(unpack(old.board), ev.tiles).words; if (w?.length) { ev.cells = w[0].cells; land = wordCard(ev, view, w, true); } } table.think(-1); await table.animate(ev, old.me, land && (i => { land(i); if (i < 0 && ui.speak) snd.speak(ev.words[0].w); })); react(ev, view); if (ev.t === 'challenge' && ev.won && e === epoch) wordCard(null); if (e !== epoch) return; }
-    V = view; recvAt = performance.now(); table.setBoard(view.board); table.pad.userData.write(view.players, view.log); table.dirty = true; hud();
+    V = view; recvAt = performance.now(); if (view.players[view.me].timeup) { table.endDrag(); table.recall(true); } table.setBoard(view.board); table.pad.userData.write(view.players, view.log); table.dirty = true; hud();
     if (swap) { await sleep(500); if (e !== epoch) return; table.recall(true); table.flush(); table.clear(); table.seats(view.me, view.players); table.setBoard(view.board); await curtain(view); if (e !== epoch) return; view.players.forEach((p, i) => i !== view.me && table.fillOther(i, p.n, false)); await table.setRack(view.rack); }
     else { view.players.forEach((p, i) => i !== view.me && table.fillOther(i, p.n)); const w = table.setRack(view.rack); lock(); onPending(); await (pendingMsgs > 1 ? 0 : w); }
   }
@@ -125,6 +125,7 @@ async function onGame({ ev, view, local }) {
 function say(ev, v) {
   const n = esc(v.players[ev.pi]?.name ?? ''), me = ev.pi === v.me && !(session instanceof Local && session.humans > 1);
   if (ev.t === 'play' && ev.bingo) toast(`${me ? 'คุณ' : v.players[ev.pi].name}ลงครบ 7 ตัว รับเพิ่ม 50 คะแนน`, 'big'); if (ev.t === 'pass' && !me) toast(`${n} ${ev.auto ? 'หลุดการเชื่อมต่อ ระบบผ่านตาให้' : 'ผ่าน'}`); if (ev.t === 'exchange' && !me) toast(`${n} แลกเบี้ย ${ev.n} ตัว`); if (ev.t === 'leave') toast(`${n} ออกจากเกม`);
+  if (ev.t === 'time') toast(v.over ? 'ทุกคนหมดเวลาแล้ว กำลังนับคะแนน' : me ? 'เวลาของคุณหมดแล้ว คนที่ยังมีเวลาจะเล่นต่อจนจบเกม' : `${v.players[ev.pi].name} หมดเวลา คนที่ยังมีเวลาเล่นต่อ`, 'big');
   if (ev.t === 'end') toast('ตกลงจบเกม กำลังสรุปผล', 'big');
   if (ev.t === 'challenge') toast(ev.won ? `ชาเลนจ์สำเร็จ ไม่มีคำว่า ${ev.bad.join(', ')} ถอนคำออก` : `คำถูกต้องทุกคำ ${v.players[ev.pi].name} เสียตา`, 'big');
 }
@@ -137,7 +138,7 @@ function react(ev, v) {
   const P = v.players, bot = i => P[i]?.bot, say = (i, k, chance = 1) => bot(i) && Math.random() < chance && talk(i, line(P[i].char, k));
   if (ev.t === 'play') { const big = ev.score >= 30; if (ev.bingo) { table.mood(ev.pi, 'spin', 2600); say(ev.pi, 'bingo'); } else if (big) { table.mood(ev.pi, 'happy', 1900); say(ev.pi, 'good', .75); } else if (ev.score < 9) say(ev.pi, 'low', .45);
     if (ev.score >= 40) { const o = P.findIndex((p, i) => i !== ev.pi && p.bot && !p.left); if (o >= 0) { table.mood(o, 'wow', 1500); say(o, 'wow', .7); } } }
-  if (ev.t === 'exchange') say(ev.pi, 'swap'); if (ev.t === 'pass') say(ev.pi, 'pass'); if (ev.t === 'challenge') { const [a, b] = ev.won ? [ev.pi, ev.target] : [ev.target, ev.pi]; table.mood(a, 'happy', 1800); table.mood(b, 'sad', 2200); say(b, 'sad'); }
+  if (ev.t === 'time') table.mood(ev.pi, 'sad', 2200); if (ev.t === 'exchange') say(ev.pi, 'swap'); if (ev.t === 'pass') say(ev.pi, 'pass'); if (ev.t === 'challenge') { const [a, b] = ev.won ? [ev.pi, ev.target] : [ev.target, ev.pi]; table.mood(a, 'happy', 1800); table.mood(b, 'sad', 2200); say(b, 'sad'); }
 }
 
 // ---------- ขอจบเกม ----------
@@ -169,26 +170,26 @@ function lastWord(v) { // ตอนเข้าเกมกลางคัน: �
   const k = v.log.findLastIndex(e => e.t === 'play'), e = v.log[k]; if (!e || v.log.slice(k).some(x => x.t === 'challenge' && x.won)) return wordCard(null);
   const b = unpack(v.board); for (const t of e.tiles) b[t.i] = null; const r = evaluate(b, e.tiles); r.words?.length ? wordCard(e, v, r.words, false) : wordCard(null);
 }
-function curtain(v) { return new Promise(res => { $('curtainName').textContent = 'ตาของ ' + v.players[v.me].name; $('curtain').hidden = false; $('curtainGo').focus(); const e = epoch; $('curtainGo').onclick = () => { snd.unlock(); snd.play('tap'); $('curtain').hidden = true; if (e === epoch) recvAt = performance.now(); res(); }; }); }
-const lock = () => { table.locked = !V || !!V.over || !!review; if (table.locked) table.setCursor(null); };
+function curtain(v) { return new Promise(res => { $('curtainName').textContent = 'ตาของ ' + v.players[v.me].name; $('curtain').hidden = false; $('curtainGo').focus(); const e = epoch; $('curtainGo').onclick = () => { snd.unlock(); snd.play('tap'); $('curtain').hidden = true; if (e === epoch) { recvAt = performance.now(); session.ready?.(); } res(); }; }); }
+const lock = () => { table.locked = !V || !!V.over || !!review || sending || V.players[V.me].timeup; if (table.locked) table.setCursor(null); };
 
 // ---------- แถบคะแนน บันทึก ปุ่ม ----------
-const mmss = ms => { const n = ms < 0, s = Math.floor(Math.abs(ms) / 1000); return (n ? '-' : '') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-const leftMs = i => V.opts.clock * 1000 - V.players[i].used - (i === V.turn && !V.over ? performance.now() - recvAt : 0);
+const mmss = ms => { const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const leftMs = i => Math.max(0, V.opts.clock * 1000 - V.players[i].used - (i === V.turn && !V.over ? performance.now() - recvAt : 0));
 const shown = [], gloss = w => { const l = thai?.look(w); return l ? `<small>${esc(l.th[0].t)}</small>` : ''; };
 function hud() {
   if (!V || document.body.dataset.screen !== 'game') return; const box = $('scores'); box.className = 'n' + V.players.length;
   const mate = V.mate && !V.over ? V.mate : null; if (V.opts.team) return hudTeam(box, mate);
-  box.innerHTML = V.players.map((p, i) => `<div class="pc ${i === V.turn && !V.over ? 'now' : ''} ${p.left ? 'out' : ''}" data-i="${i}">${avatar(p.char)}<i class="${p.bot || !room || session !== online || room.seats[i]?.on ? 'on' : ''}"></i><b>${esc(p.name)}</b><strong class="num">${p.score}</strong><small><span class="x">${p.left ? 'ออกแล้ว' : i === V.me && session === online ? 'คุณ' : p.bot ? 'บอท' + LEVELS[p.bot] : ''}</span><span class="t num"></span></small></div>`).join('');
+  box.innerHTML = V.players.map((p, i) => `<div class="pc ${i === V.turn && !V.over ? 'now' : ''} ${p.left || p.timeup ? 'out' : ''}" data-i="${i}">${avatar(p.char)}<i class="${p.bot || !room || session !== online || room.seats[i]?.on ? 'on' : ''}"></i><b>${esc(p.name)}</b><strong class="num">${p.score}</strong><small><span class="x">${p.left ? 'ออกแล้ว' : p.timeup ? 'หมดเวลา' : i === V.me && session === online ? 'คุณ' : p.bot ? 'บอท' + LEVELS[p.bot] : ''}</span><span class="t num"></span></small></div>`).join('');
   hudRest(box);
 }
 function hudTeam(box, mate) { // การ์ดละทีม รวมคะแนนสองคน
   box.className = 'teams'; const on = i => V.players[i].bot || !room || session !== online || room.seats[i]?.on;
-  box.innerHTML = [0, 1].map(t => { const ids = [t, t + 2], sum = ids.reduce((s, i) => s + V.players[i].score, 0), mine = V.me % 2 === t; return `<div class="pc tc t${t} ${!V.over && ids.includes(V.turn) ? 'now' : ''}"><b>${TEAMS[t]}${mine ? ' (คุณ)' : ''}</b><strong class="num" data-v="${sum}">${sum}</strong>${ids.map(i => { const p = V.players[i]; return `<div class="mb ${i === V.turn && !V.over ? 'go' : ''} ${p.left ? 'out' : ''}" data-i="${i}">${avatar(p.char)}<i class="${on(i) ? 'on' : ''}"></i><span>${esc(p.name)}</span><span class="t num"></span>${mate?.i === i ? `<span class="mr" aria-label="เบี้ยของเพื่อนร่วมทีม">${mate.rack.map(l => l === '?' ? '□' : l).join(' ')}</span>` : ''}</div>`; }).join('')}</div>`; }).join(''); hudRest(box);
+  box.innerHTML = [0, 1].map(t => { const ids = [t, t + 2], sum = ids.reduce((s, i) => s + V.players[i].score, 0), mine = V.me % 2 === t; return `<div class="pc tc t${t} ${!V.over && ids.includes(V.turn) ? 'now' : ''}"><b>${TEAMS[t]}${mine ? ' (คุณ)' : ''}</b><strong class="num" data-v="${sum}">${sum}</strong>${ids.map(i => { const p = V.players[i]; return `<div class="mb ${i === V.turn && !V.over ? 'go' : ''} ${p.left || p.timeup ? 'out' : ''}" data-i="${i}">${avatar(p.char)}<i class="${on(i) ? 'on' : ''}"></i><span>${esc(p.name)}</span><span class="t num"></span>${mate?.i === i ? `<span class="mr" aria-label="เบี้ยของเพื่อนร่วมทีม">${mate.rack.map(l => l === '?' ? '□' : l).join(' ')}</span>` : ''}</div>`; }).join('')}</div>`; }).join(''); hudRest(box);
 }
 function hudRest(box) {
   box.querySelectorAll('strong').forEach((el, i) => { const a = shown[i] ?? 0, b = V.opts.team ? +el.dataset.v : V.players[i].score; shown[i] = b; if (a === b) return; const t0 = performance.now(); const f = t => { const k = Math.min(1, (t - t0) / 650); el.textContent = Math.round(a + (b - a) * k); if (k < 1 && el.isConnected) requestAnimationFrame(f); }; requestAnimationFrame(f); });
-  const nm = i => esc(V.players[i]?.name ?? ''); $('log').innerHTML = `<h3>บันทึกการเล่น</h3>` + (V.log.slice().reverse().map(e => e.t === 'play' ? `<p><span class="num">+${e.score}</span>${nm(e.pi)} <b>${e.words.map(w => esc(w.w)).join(', ')}</b>${gloss(e.words[0].w)}</p>` : `<p class="n">${nm(e.pi)} ${{ pass: 'ผ่าน', exchange: `แลกเบี้ย ${e.n} ตัว`, leave: 'ออกจากเกม', accept: 'ยอมรับคำสุดท้าย', end: 'จบเกมตามที่ตกลงกัน', challenge: e.won ? `ชาเลนจ์สำเร็จ ถอน ${esc((e.bad || []).join(', '))}` : 'ชาเลนจ์พลาด' }[e.t] || ''}</p>`).join('') || '<p class="n">ยังไม่มีใครลงคำ</p>');
+  const nm = i => esc(V.players[i]?.name ?? ''); $('log').innerHTML = `<h3>บันทึกการเล่น</h3>` + (V.log.slice().reverse().map(e => e.t === 'play' ? `<p><span class="num">+${e.score}</span>${nm(e.pi)} <b>${e.words.map(w => esc(w.w)).join(', ')}</b>${gloss(e.words[0].w)}</p>` : `<p class="n">${nm(e.pi)} ${{ pass: 'ผ่าน', exchange: `แลกเบี้ย ${e.n} ตัว`, leave: 'ออกจากเกม', time: 'หมดเวลา', accept: 'ยอมรับคำสุดท้าย', end: 'จบเกมตามที่ตกลงกัน', challenge: e.won ? `ชาเลนจ์สำเร็จ ถอน ${esc((e.bad || []).join(', '))}` : 'ชาเลนจ์พลาด' }[e.t] || ''}</p>`).join('') || '<p class="n">ยังไม่มีใครลงคำ</p>');
   bar(); tick();
 }
 function tick() {
@@ -207,7 +208,7 @@ function status() {
   if (!V) return ''; if (V.over) return 'จบเกมแล้ว'; if (V.final && V.turn === V.me) return 'คู่แข่งใช้เบี้ยหมดแล้ว ยอมรับคำสุดท้าย หรือชาเลนจ์';
   if (table.waitingBlank) return 'เลือกตัวอักษรให้เบี้ยว่าง';
   if (preview) { if (preview.words.length) return preview.words.map(w => `<span class="${w.valid === null ? '' : w.valid ? 'ok' : 'no'}"><b>${esc(w.w)}</b> ${w.valid === false ? 'ไม่มีคำนี้' : w.score}</span>`).join(' + ') + (preview.bingo ? ' + โบนัส 50' : '') + (preview.err ? '' : ` = <b>${preview.score} คะแนน</b>`); return `<span class="no">${ERR[preview.err]}</span>`; }
-  if (V.turn === V.me) return `ตาของคุณ <span class="num">เหลือเบี้ยในถุง ${V.bag} ตัว</span>`; if (V.turn < 0) return 'กำลังเล่น…'; const p = V.players[V.turn]; return `${esc(p.name)} กำลังคิด เหลือเบี้ยในถุง ${V.bag} ตัว`;
+  if (V.turn === V.me) return `ตาของคุณ <span class="num">เหลือเบี้ยในถุง ${V.bag} ตัว</span>`; if (V.turn < 0) return 'กำลังเล่น…'; const p = V.players[V.turn]; return `${V.players[V.me].timeup ? 'เวลาของคุณหมดแล้ว ' : ''}${esc(p.name)} กำลังคิด เหลือเบี้ยในถุง ${V.bag} ตัว`;
 }
 function bar() {
   if (!V) return; $('status').innerHTML = status(); document.body.classList.toggle('placing', table.pending.size > 0 || !!V.over || !!V.final); const mine = myTurn() && !sending, has = table.pending.size > 0, B = (id, ic, t, off, cls = '') => `<button id="${id}" class="${cls}" ${off ? 'disabled' : ''}>${ICON[ic] || ''}<span>${t}</span></button>`, foc = document.activeElement?.id;
@@ -216,7 +217,7 @@ function bar() {
   if (foc && $(foc)) $(foc).focus(); requestAnimationFrame(layout);
 }
 $('bar').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; snd.unlock(); ({ bBack: () => table.recall(), bMix: () => table.shuffle(), bSwap: exchange, bPass: () => (snd.play('tap'), ask('ผ่านตานี้?', 'คุณจะไม่ได้คะแนนในตานี้', 'ผ่าน', () => act({ t: 'pass' }))), bHelp: () => (snd.play('tap'), helper()), bGo: submit, bDuel: () => ask('ชาเลนจ์คำล่าสุด?', 'ถ้าทุกคำถูกต้อง คุณจะเสียตานี้', 'ชาเลนจ์', () => act({ t: 'challenge' })), bAccept: () => act({ t: 'accept' }), bEnd: () => { review = null; finish(V, recapTab); }, bBoard: () => showBoard(V.board) }[b.id])?.(); });
-function act(m) { if (!myTurn() || sending) return; sending = true; table.setCursor(null); bar(); session.send(m); setTimeout(() => { if (sending) { sending = false; bar(); } }, 6000); }
+function act(m) { if (!myTurn() || sending) return; table.endDrag(); sending = true; lock(); bar(); session.send(m); setTimeout(() => { if (sending) { sending = false; lock(); bar(); } }, 6000); }
 function submit() { if (preview && !preview.err && !table.waitingBlank) act({ t: 'play', tiles: table.tiles() }); else if (preview?.err) { snd.play('bad'); toast(preview.bad?.length ? `ไม่มีคำว่า ${preview.bad.join(', ')} ในพจนานุกรม` : ERR[preview.err], 'bad'); } }
 // ---------- แป้นติดขอบล่าง ----------
 $('rack').innerHTML = Array.from({ length: 7 }, (_, k) => `<div class="slot"><button class="tile" data-k="${k}" hidden></button></div>`).join('');
@@ -322,15 +323,15 @@ function finish(v, tab = 'score') {
   });
 }
 function scorePane(v, box) {
-  const o = v.over, late = o.rows.some(r => r.late), rest = o.rows.some(r => r.plus || r.minus), P = v.players, order = P.map((_, i) => i).sort((a, b) => v.opts.team ? (o.winners.includes(b) - o.winners.includes(a)) || a % 2 - b % 2 || a - b : P[a].left - P[b].left || P[b].score - P[a].score);
-  box.innerHTML = `<p>${{ out: `${esc(P[o.out]?.name ?? '')} ใช้เบี้ยหมดแป้น`, stall: 'ไม่มีใครลงคำติดต่อกันจนครบกำหนด', left: 'ผู้เล่นอีกฝ่ายออกจากเกม', agreed: 'ตกลงจบเกมก่อน นับคะแนนตามที่ทำได้ ไม่หักเบี้ยที่เหลือ' }[o.reason]}</p>${v.opts.team ? `<div class="vs">${[0, 1].map(t => `<div class="t${t} ${o.winners.includes(t) || o.winners.includes(t + 2) ? 'top' : ''}">${TEAMS[t]}<strong class="num">${P[t].score + P[t + 2].score}</strong></div>`).join('')}</div>` : ''}<table><thead><tr><th>ผู้เล่น</th><th>ในเกม</th>${rest ? '<th>เบี้ยเหลือ</th>' : ''}${late ? '<th>เกินเวลา</th>' : ''}<th>รวม</th></tr></thead><tbody>${order.map(i => { const r = o.rows[i], p = P[i], d = r.plus - r.minus; return `<tr class="${o.winners.includes(i) ? 'top' : ''}"><td><span class="nm">${avatar(p.char)}${esc(p.name)}${p.left ? ' (ออก)' : ''}</span></td><td>${r.before}</td>${rest ? `<td>${d > 0 ? '+' + d : d}</td>` : ''}${late ? `<td>${r.late ? -r.late : 0}</td>` : ''}<td><strong>${p.score}</strong></td></tr>`; }).join('')}</tbody></table>${order.filter(i => P[i].best).map(i => `<p class="small">คำที่ดีที่สุดของ ${esc(P[i].name)}: ${esc(P[i].best.w)} ${P[i].best.s} คะแนน</p>`).join('')}`;
+  const o = v.over, rest = o.rows.some(r => r.plus || r.minus), P = v.players, order = P.map((_, i) => i).sort((a, b) => v.opts.team ? (o.winners.includes(b) - o.winners.includes(a)) || a % 2 - b % 2 || a - b : P[a].left - P[b].left || P[b].score - P[a].score);
+  box.innerHTML = `<p>${{ out: `${esc(P[o.out]?.name ?? '')} ใช้เบี้ยหมดแป้น`, stall: 'ไม่มีใครลงคำติดต่อกันจนครบกำหนด', left: 'ผู้เล่นอีกฝ่ายออกจากเกม', agreed: 'ตกลงจบเกมก่อน นับคะแนนตามที่ทำได้ ไม่หักเบี้ยที่เหลือ', time: 'ทุกคนหมดเวลา นับคะแนนตามที่ทำได้ ไม่หักเบี้ยที่เหลือ' }[o.reason]}</p>${v.opts.team ? `<div class="vs">${[0, 1].map(t => `<div class="t${t} ${o.winners.includes(t) || o.winners.includes(t + 2) ? 'top' : ''}">${TEAMS[t]}<strong class="num">${P[t].score + P[t + 2].score}</strong></div>`).join('')}</div>` : ''}<table><thead><tr><th>ผู้เล่น</th><th>ในเกม</th>${rest ? '<th>เบี้ยเหลือ</th>' : ''}<th>รวม</th></tr></thead><tbody>${order.map(i => { const r = o.rows[i], p = P[i], d = r.plus - r.minus; return `<tr class="${o.winners.includes(i) ? 'top' : ''}"><td><span class="nm">${avatar(p.char)}${esc(p.name)}${p.left ? ' (ออก)' : p.timeup ? ' (หมดเวลา)' : ''}</span></td><td>${r.before}</td>${rest ? `<td>${d > 0 ? '+' + d : d}</td>` : ''}<td><strong>${p.score}</strong></td></tr>`; }).join('')}</tbody></table>${order.filter(i => P[i].best).map(i => `<p class="small">คำที่ดีที่สุดของ ${esc(P[i].name)}: ${esc(P[i].best.w)} ${P[i].best.s} คะแนน</p>`).join('')}`;
 }
 async function recapPane(v, box) {
   if (recapFor !== v) { box.innerHTML = '<p>กำลังทบทวนทุกตา…</p><div class="track"><i id="rcBar"></i></div>'; const data = await analyse(v, dicts, p => { const b = $('rcBar'); if (b) b.style.width = p * 100 + '%'; }); recapFor = v; recapData = data; }
   if (!box.isConnected) return; const T = recapData, P = v.players, team = v.opts.team, i = recapWho, S = stats(T, i), series = team ? [0, 1].map(t => ({ name: TEAMS[t], color: HUES[t], get: x => x.cum[t] + x.cum[t + 2] })) : P.map((p, k) => ({ name: p.name, color: HUES[k], get: x => x.cum[k] }));
   if (!T.length) { box.innerHTML = '<p>เกมนี้ยังไม่มีใครลงคำ จึงไม่มีอะไรให้สรุป</p>'; return; }
   const th = w => { const l = thai?.look(w); return l ? esc(l.th[0].t) : ''; };
-  box.innerHTML = `<h3>คะแนนสะสม</h3><div class="chart" id="ch"></div>${v.over.reason === 'agreed' ? '' : '<p class="small">กราฟนับถึงตาสุดท้าย ก่อนคิดเบี้ยที่เหลือและเวลา</p>'}<div class="tabs" id="who">${P.map((p, k) => `<button data-w="${k}" aria-selected="${k === i}">${esc(p.name)}</button>`).join('')}</div>
+  box.innerHTML = `<h3>คะแนนสะสม</h3><div class="chart" id="ch"></div>${['agreed', 'time'].includes(v.over.reason) ? '' : '<p class="small">กราฟนับถึงตาสุดท้าย ก่อนคิดเบี้ยที่เหลือ</p>'}<div class="tabs" id="who">${P.map((p, k) => `<button data-w="${k}" aria-selected="${k === i}">${esc(p.name)}</button>`).join('')}</div>
 <div class="facts"><div><strong>${S.avg.toFixed(1)}</strong>คะแนนเฉลี่ยต่อตา</div><div><strong>${S.eff === null ? '–' : S.eff + '%'}</strong>ของคะแนนที่ทำได้*</div><div><strong>${esc(S.long || '–')}</strong>คำยาวที่สุด</div><div><strong>${S.bingos}</strong>ครั้งที่ลงครบ 7 ตัว</div></div>
 <h3>ตาที่น่าทำได้ดีกว่า</h3>${S.miss.length ? S.miss.map((t, k) => `<div class="word miss"><p>ตาที่ ${t.n} ${t.w ? `ลง <b>${esc(t.w)}</b> ได้ ${t.score}` : t.t === 'pass' ? 'ผ่าน' : 'แลกเบี้ย'} แต่มี <b>${esc(t.best.w)}</b> ได้ <strong>${t.best.score}</strong></p><span class="mean">${th(t.best.w)}</span>${sayBtn(t.best.w)}<button class="btn" data-see="${k}">ดูบนกระดาน</button></div>`).join('') : '<p>ไม่พบตาที่พลาดคำดีกว่ามาก เล่นได้คุ้มเบี้ยแล้ว</p>'}
 <details><summary>ดูทุกตา (${T.length})</summary><table><thead><tr><th>ตา</th><th style="text-align:left">ผู้เล่น</th><th style="text-align:left">คำ</th><th>ได้</th><th>ดีที่สุด*</th></tr></thead><tbody>${T.map(t => `<tr><td>${t.n}</td><td style="text-align:left">${esc(P[t.pi].name)}</td><td style="text-align:left">${t.w ? esc(t.w) + (t.undone ? ' (ถูกถอน)' : '') : t.t === 'pass' ? 'ผ่าน' : 'แลก'}</td><td>${t.undone ? 0 : t.score}</td><td>${t.best ? Math.max(t.best.score, t.score) : '–'}</td></tr>`).join('')}</tbody></table></details><p class="small">* เทียบกับคำที่พบบ่อยซึ่งลงได้จริงจากเบี้ยในตานั้น</p>`;

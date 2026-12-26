@@ -1,7 +1,7 @@
 // ห้องเล่นออนไลน์: เซิร์ฟเวอร์เป็นผู้ตัดสินทุกตา ผู้เล่นแต่ละคนได้รับเฉพาะข้อมูลที่ควรเห็น
 import { randomBytes, randomInt } from 'node:crypto';
 import { botAct } from '../public/shared/bot.js';
-import { Game, OVER_FORFEIT, showMs } from '../public/shared/game.js';
+import { Game, showMs } from '../public/shared/game.js';
 import { BOT_NAMES, CHATS, cleanChar, cleanName, cleanOpts } from '../public/shared/options.js';
 
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -199,10 +199,10 @@ export class Lobby {
       }
       const g = r.game; if (r.vote && now > r.vote.until) this.tally(r);
       if (g.over || !live) continue;
-      const i = g.turn, s = r.seats[i]; if (s.bot) continue;
+      const i = g.turn, s = r.seats[i];
       let res = null;
-      if (g.overtime() > OVER_FORFEIT) res = g.leave(i);
-      else if (!s.c && now - Math.max(s.away, s.lastAuto || 0) > this.times.awayPass) { s.lastAuto = now; res = ++s.miss >= 3 ? g.leave(i) : g.pass(i, true); }
+      if (g.overtime() >= 0) res = g.timeout();
+      else if (!s.bot && !s.c && now - Math.max(s.away, s.lastAuto || 0) > this.times.awayPass) { s.lastAuto = now; res = ++s.miss >= 3 ? g.leave(i) : g.pass(i, true); }
       if (res?.ok) { if (g.players[i].left) s.gone = true; this.sync(r); this.push(r, res.ev); this.think(r); }
     }
   }

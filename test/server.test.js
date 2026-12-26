@@ -69,3 +69,10 @@ test('ห้องทีม: ต้องครบ 4 สลับทีมได
   a.send({ t: 'chat', text: 'ลับ', team: true }); a.send({ t: 'chat', text: 'เปิด' }); assert.equal((await b.next('chat')).text, 'เปิด');
   b.send({ t: 'leave' }); await a.next('game', m => m.ev?.t === 'leave'); a.send({ t: 'end' }); await a.next('game', m => m.view.over?.reason === 'agreed'); s.stop();
 });
+test('หมดเวลาออนไลน์: ข้ามคนที่หมดเวลา บอทก็หมดเวลาได้ ครบทุกคนแล้วจบทันที', async () => {
+  const s = await up({ botMin: 6e4, botMax: 6e4, show: false }); const a = await join(s.port, 'A'), b = await join(s.port, 'B');
+  a.send({ t: 'create', opts: { clock: 600 } }); const { code } = await a.next('room'); b.send({ t: 'join', code }); await b.next('room'); a.send({ t: 'bot', level: 1 }); await a.next('room', m => m.seats.length === 3); a.send({ t: 'start' }); await a.next('game'); await b.next('game');
+  const g = [...s.lobby.rooms.values()][0].game, order = [];
+  for (let k = 0; k < 3; k++) { const i = g.turn; order.push(i); g.players[i].used = 600e3; const m = await a.next('game', m => m.ev?.t === 'time'); assert.equal(m.ev.pi, i); if (k < 2) { assert.ok(!m.view.over); assert.ok(!order.includes(m.view.turn)); if (i < 2) { const c = [a, b][i]; c.send({ t: 'pass' }); assert.equal((await c.next('err')).err, 'turn'); } } else assert.equal(m.view.over.reason, 'time'); }
+  s.stop();
+});

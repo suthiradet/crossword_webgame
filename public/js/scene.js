@@ -189,16 +189,17 @@ export class Table {
   setBoard(str) { for (let i = 0; i < str.length; i++) { const c = str[i], t = this.board.get(i); if (c === '.') { if (t) { this.kill(t); this.board.delete(i); } continue; } const l = c.toUpperCase(), b = c !== l; if (t && t.userData.l === l) continue; if (t) this.kill(t); this.bump(i); const n = this.make(l, b); this.snap(n, this.cellXf(i)); this.board.set(i, n); } }
   bump(i) { const t = this.pending.get(i); if (t) { this.pending.delete(i); this.toRack(t); this.changed(); } } // มีคนลงทับช่องที่เราเตรียมไว้
 
-  setRack(letters, anim = true) {
-    const need = letters.slice(), keep = t => { const k = need.indexOf(t.userData.home || t.userData.l); if (k < 0) return false; need.splice(k, 1); return true; }, all = [], drop = [];
+  setRack(letters, anim = true) { // เบี้ยของเราอยู่ได้ 3 ที่: บนแป้น วางรอบนกระดาน และตัวที่กำลังลากอยู่ ต้องนับครบก่อนแจกเพิ่ม
+    const held = this.drag?.tile, need = letters.slice(), keep = t => { const k = need.indexOf(t.userData.home || t.userData.l); if (k < 0) return false; need.splice(k, 1); return true; }, all = [], drop = [];
     this.slots.forEach((t, k) => { if (t && !keep(t)) { drop.push(t); this.slots[k] = null; } }); for (const [i, t] of this.pending) if (!keep(t)) { drop.push(t); this.pending.delete(i); }
+    if (held && !keep(held)) { this.drag = null; this.endDrag(true); drop.push(held); } const free = held && this.drag ? held.userData.slot : -1;
     drop.forEach((t, j) => anim ? this.fly(t, this.bagXf(), { delay: j * 60, h: 3 }).then(() => this.kill(t)) : this.kill(t));
     const wait = drop.length && anim ? 420 + drop.length * 60 : 0; if (need.length && anim) this.tween(1, () => {}, { delay: wait }).then(() => { sfx('bag'); this.shakeBag(); });
-    need.forEach((l, j) => { const k = this.slots.findIndex((t, q) => !t && ![...this.pending.values()].some(p => p.userData.slot === q)), s = k < 0 ? this.slots.indexOf(null) : k; const t = this.make(l); t.userData.home = l; t.userData.mine = true; t.userData.slot = s; this.slots[s] = t; if (anim) { this.snap(t, this.bagXf()); t.visible = false; all.push(this.fly(t, this.slotXf(s), { dur: 520, delay: wait + 160 + j * 95, h: 3.4, sound: 'rack' })); this.tween(1, () => { t.visible = true; }, { delay: wait + 160 + j * 95 }); } else this.snap(t, this.slotXf(s)); });
+    need.forEach((l, j) => { const k = this.slots.findIndex((t, q) => !t && q !== free && ![...this.pending.values()].some(p => p.userData.slot === q)), s = k < 0 ? this.slots.indexOf(null) : k; const t = this.make(l); t.userData.home = l; t.userData.mine = true; t.userData.slot = s; this.slots[s] = t; if (anim) { this.snap(t, this.bagXf()); t.visible = false; all.push(this.fly(t, this.slotXf(s), { dur: 520, delay: wait + 160 + j * 95, h: 3.4, sound: 'rack' })); this.tween(1, () => { t.visible = true; }, { delay: wait + 160 + j * 95 }); } else this.snap(t, this.slotXf(s)); });
     if (drop.length || need.length) this.changed(); return Promise.all(all);
   }
   toRack(t, want = t.userData.slot) {
-    let k = want ?? 0; if (this.slots[k] && this.slots[k] !== t) k = this.slots.indexOf(null); if (k < 0) k = 0;
+    let k = want ?? 0; if (this.slots[k] && this.slots[k] !== t) k = this.slots.indexOf(null); if (k < 0) { this.kill(t); return Promise.resolve(); } // แป้นเต็มแล้ว ไม่ให้มีตัวที่ 8
     if (t.userData.home === '?') this.letter(t, '?', false); t.userData.slot = k; this.slots[k] = t; return this.fly(t, this.slotXf(k), { dur: 260, h: .8, sound: 'rack' });
   }
   recall(quiet) { if (!this.pending.size) return; for (const t of this.pending.values()) this.toRack(t); this.pending.clear(); if (!quiet) sfx('slide'); this.changed(); }
@@ -288,7 +289,8 @@ export class Table {
     }, { capture: true });
     const move = this.dragMove = e => {
       if (e.buttons) this.busy = performance.now(); if (!down?.tile) { if (!e.buttons && !this.locked && !this.home) el.style.cursor = pick(e) ? 'grab' : ''; return; }
-      if (!this.drag) { if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) return; const t = down.tile, k = this.slots.indexOf(t); if (this.sel) this.select(null); if (k >= 0) this.slots[k] = null; for (const [c, q] of this.pending) if (q === t) { this.pending.delete(c); down.from = c; } if (down.from !== undefined) this.changed(); t.userData.fly = (t.userData.fly || 0) + 1; t.visible = true; if (this.sticky && k >= 0) { const g0 = at(e, 1.3); if (g0) t.position.copy(g0); t.quaternion.identity(); } this.drag = { tile: t, to: t.position.clone(), v: V(0, 0, 0), lift: this.portrait ? 1.5 : .6 }; el.style.cursor = 'grabbing'; sfx('pick'); }
+      if (!this.drag) { if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) return; const t = down.tile, k = this.slots.indexOf(t); if (this.locked || k < 0 && ![...this.pending.values()].includes(t)) { down = null; this.ctl.enabled = true; return; } // เบี้ยถูกเก็บไประหว่างกดค้าง
+        if (this.sel) this.select(null); if (k >= 0) this.slots[k] = null; for (const [c, q] of this.pending) if (q === t) { this.pending.delete(c); down.from = c; } if (down.from !== undefined) this.changed(); t.userData.fly = (t.userData.fly || 0) + 1; t.visible = true; if (this.sticky && k >= 0) { const g0 = at(e, 1.3); if (g0) t.position.copy(g0); t.quaternion.identity(); } this.drag = { tile: t, to: t.position.clone(), v: V(0, 0, 0), lift: this.portrait ? 1.5 : .6 }; el.style.cursor = 'grabbing'; sfx('pick'); }
       const { g, c, k: over } = where(e); this.hooks.ghost(over >= 0 && this.sticky ? e : null, this.drag.tile.userData); if (!g) return; this.drag.to.set(g.x, 1.3, g.z); const ok = c >= 0 && !this.board.has(c) && !this.pending.has(c); this.ghost.visible = c >= 0; if (c >= 0) { const p = cellPos(c); this.ghost.position.set(p.x, this.board.has(c) || this.pending.has(c) ? .26 : .05, p.z); this.ghost.material.color.set(ok ? '#ffd9b0' : '#ff6b5e'); }
       if (over >= 0) { const k = over; if (this.slots[k]) { // เลื่อนเบี้ยอื่นหลบ
         const free = this.slots.indexOf(null), dir = free > k ? -1 : 1; for (let q = free; q !== k; q += dir) { const t = this.slots[q + dir]; this.slots[q] = t; if (t) { t.userData.slot = q; this.shift(t, q, { dur: 130, h: 0 }); } } this.slots[k] = null; } this.drag.tile.userData.slot = k; }
@@ -297,6 +299,7 @@ export class Table {
       if (!down) return; const d = down; down = null; this.ctl.enabled = true; el.style.cursor = '';
       if (this.drag) { const t = this.drag.tile, c = e.type === 'pointerup' ? where(e).c : -1; this.endDrag(true); if (c >= 0 && !this.board.has(c) && !this.pending.has(c)) this.put(t, c); else { if (c >= 0) sfx('slide'); this.toRack(t, t.userData.slot); this.changed(); } return; }
       if (e.type !== 'pointerup' || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || performance.now() - d.t > 600 || this.locked || this.home) return;
+      if (d.tile && !this.slots.includes(d.tile) && ![...this.pending.values()].includes(d.tile)) return;
       if (d.tile) { if (this.slots.includes(d.tile)) { sfx('pick'); this.select(d.tile); } else { for (const [k, q] of this.pending) if (q === d.tile) this.pending.delete(k); this.toRack(d.tile); this.changed(); } return; }
       const c = cell(at(e, 0)); if (c < 0 || this.board.has(c)) return this.setCursor(null); if (this.sel) return this.put(this.sel, c); sfx('tap'); this.setCursor(c, this.cur?.i === c ? !this.cur.down : this.cur?.down);
     };

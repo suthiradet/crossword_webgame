@@ -1,6 +1,6 @@
 {
   "name": "crossword_webgame",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "ครอสเวิร์ดคาเฟ่ เกมกระดานต่อคำศัพท์ 3 มิติ เล่นออนไลน์ได้ 2-4 คน",
   "type": "module",
   "engines": {

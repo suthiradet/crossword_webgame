@@ -34,13 +34,16 @@ export class Local {
   start() { this.push({ t: 'start' }); }
   push(ev) { this.save(); this.on({ t: 'game', ev, view: this.g.view(this.me), local: true }); this.think(); }
   save() { mem.set('local', this.g.over || this.dead ? null : JSON.stringify({ g: this.g.pause(), seats: this.seats, opts: this.opts })); }
-  think() { clearTimeout(this.timer); const g = this.g, i = g.turn, s = this.seats[i]; if (g.over || this.dead || !s.bot) return; const turn = this.thinking = {}, alive = () => this.g === g && !this.dead && this.thinking === turn; this.timer = setTimeout(async () => { if (!alive()) return; const ev = await botAct(g, i, s.bot, this.dicts, alive); if (ev) this.push(ev); }, (this.busy?.() ? 1500 : 0) + showMs(g.log.at(-1)) + 900 + Math.random() * 1500); }
+  // นาฬิกาหยุดระหว่างส่งเครื่องให้คนถัดไป เริ่มเดินเมื่อเขากดเริ่มตา
+  ready() { this.g.since = Date.now(); }
+  flag() { if (!this.dead && !this.held?.() && this.g.overtime() >= 0) { const r = this.g.timeout(); if (r.ok) this.push(r.ev); } }
+  think() { clearTimeout(this.timer); this.beat ??= setInterval(() => this.flag(), 250); const g = this.g, i = g.turn, s = this.seats[i]; if (g.over || this.dead || !s.bot) return; const turn = this.thinking = {}, alive = () => this.g === g && !this.dead && this.thinking === turn; this.timer = setTimeout(async () => { if (!alive()) return; const ev = await botAct(g, i, s.bot, this.dicts, alive); if (ev) this.push(ev); }, (this.busy?.() ? 1500 : 0) + showMs(g.log.at(-1)) + 900 + Math.random() * 1500); }
   send(m) {
     const g = this.g, i = this.me; if (m.t === 'again') { this.begin(); this.last = undefined; return this.start(); }
     if (m.t === 'hint') { const r = g.hint(i); return this.on(r.ok ? { t: 'hint', moves: r.moves, left: r.left } : { t: 'err', err: r.err }); }
     const r = { play: () => g.play(i, m.tiles), exchange: () => g.exchange(i, m.letters), pass: () => g.pass(i), challenge: () => g.challenge(i), accept: () => g.accept(i), end: () => g.end(i) }[m.t]?.(); if (!r) return;
     r.ok ? this.push(r.ev) : this.on({ t: 'err', err: r.err, bad: r.bad });
   }
-  leave() { this.dead = true; clearTimeout(this.timer); mem.set('local', null); }
-  suspend() { this.save(); this.dead = true; clearTimeout(this.timer); }
+  leave() { this.dead = true; clearTimeout(this.timer); clearInterval(this.beat); mem.set('local', null); }
+  suspend() { this.save(); this.dead = true; clearTimeout(this.timer); clearInterval(this.beat); }
 }

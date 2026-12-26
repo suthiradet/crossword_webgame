@@ -150,7 +150,8 @@ test('หมดเวลา: คนนั้นหยุดเล่น คน�
   g.pass(b); assert.equal(g.turn, c); g.pass(c); assert.equal(g.turn, b, 'ข้ามคนที่หมดเวลา');
   t += 60e3; assert.ok(g.timeout().ok); assert.equal(g.turn, c); assert.ok(!g.over);
   g.players[c].rack = [...'CATERSX']; const m = chooseMove(g.board, g.players[c].rack, 50, 3, D); assert.ok(g.play(c, m.tiles).ok); assert.equal(g.turn, c, 'เหลือคนเดียวเล่นต่อได้');
-  t += 70e3; assert.ok(g.timeout().ok); assert.equal(g.over.reason, 'time'); assert.deepEqual(g.over.rows.map(r => r.minus), [0, 0, 0]); assert.equal(g.players[a].score, 40);
+  t += 70e3; assert.ok(g.timeout().ok); assert.equal(g.over.reason, 'time'); for (const [i, r] of g.over.rows.entries()) { const sum = r.rack.reduce((s, l) => s + value(l), 0); assert.ok(sum > 0); assert.equal(r.minus, sum); assert.equal(r.plus, 0); assert.equal(g.players[i].score, r.before - sum); }
+  assert.equal(g.over.rows[a].before, 40);
   assert.ok(!g.timeout().ok);
 });
 test('หมดเวลาระหว่างรอยอมรับคำสุดท้าย ถือว่ายอมรับ และคนที่เหลืออยู่ออก เกมจบ', () => {

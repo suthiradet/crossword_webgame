@@ -120,7 +120,7 @@ export class Game {
     else if (this.turn === pi) { this.last = null; this.#next(); }
     return this.#emit({ t: 'leave', pi });
   }
-  // หมดเวลา: คนนั้นหยุดเล่นจนจบเกม คนที่ยังมีเวลาเล่นต่อ เมื่อทุกคนหมดเวลา จบและนับคะแนนทันที
+  // หมดเวลา: คนนั้นหยุดเล่นจนจบเกม คนที่ยังมีเวลาเล่นต่อ เมื่อทุกคนหมดเวลา จบทันทีและหักเบี้ยที่เหลือของแต่ละคน
   timeout() {
     if (this.over || this.overtime() < 0) return { ok: false, err: 'time' };
     const pi = this.turn, p = this.players[pi]; this.#tick(); p.used = this.opts.clock * 1000; p.timeup = true;
@@ -141,7 +141,7 @@ export class Game {
   }
   #finish(reason, out = -1) {
     const sum = r => r.reduce((s, l) => s + value(l), 0);
-    const rows = this.players.map(p => ({ before: p.score, rack: p.rack.slice(), minus: p.left || reason === 'agreed' || reason === 'time' ? 0 : sum(p.rack), plus: 0 }));
+    const rows = this.players.map(p => ({ before: p.score, rack: p.rack.slice(), minus: p.left || reason === 'agreed' ? 0 : sum(p.rack), plus: 0 }));
     if (out >= 0) rows[out].plus = rows.reduce((s, r, i) => this.team(i) === this.team(out) ? s : s + r.minus, 0);
     rows.forEach((r, i) => {
       const p = this.players[i];

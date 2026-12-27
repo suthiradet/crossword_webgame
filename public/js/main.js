@@ -1,4 +1,6 @@
 // หน้าจอทั้งหมดและตัวเชื่อมระหว่างฉาก 3 มิติกับกติกา
+import { RealMode } from './real-mode.js';
+const real = new RealMode(() => table, () => V, m => { if (session===online) online.send(m); }, toast, ()=>{ui.real=false;applyUi();});
 import { Table } from './scene.js';
 import { ERR, guide } from './guide.js';
 import { Local, Online, mem } from './net.js';
@@ -19,7 +21,7 @@ const ICON = Object.fromEntries(Object.entries({
 }).map(([k, d]) => [k, `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`]));
 
 let thai = null, dicts, table, online, session = null, V = null, room = null, recvAt = 0, queue = Promise.resolve(), pendingMsgs = 0, sending = false, tickLast = -1, viewMode = 'play', epoch = 0, dealing = false, endShown = '', review = null, recapFor = null, recapData = null, recapTab = 'score', recapWho = 0;
-const screen = s => { document.body.dataset.screen = s; };
+const screen = s => { document.body.dataset.screen = s; if(s!=='game') real.stop(); };
 const myTurn = () => V && !V.over && !dealing && V.turn === V.me && !$('curtain').offsetParent;
 
 // ---------- โหลด ----------
@@ -96,6 +98,7 @@ ${host ? `<button class="btn main wide" id="lbStart" ${r.seats.length < 2 || r.o
 
 // ---------- รับข้อความ ----------
 function onMsg(m) {
+  if(m.t==='pose') return real.pose(m.i,m.kind,m.target);
   if (m.t === 'room') { const n = room?.seats.length ?? 0; if (session !== online) session = online; if (room && m.seats.length > n) snd.play('join'); room = m; setUrl(m.quick ? '' : m.code); if (!m.playing) { screen('lobby'); drawLobby(); } else { if (V?.over && $('again')) againState(); hud(); } return; }
   if (m.t === 'game') { if (m.local ? !(session instanceof Local) : session !== online) return; pendingMsgs++; const e = epoch; queue = queue.then(() => e === epoch ? onGame(m) : 0).catch(console.error).finally(() => pendingMsgs--); return; }
   if (m.t === 'err' && m.err === 'noroom' && session === online && (V || room)) { setUrl(''); home(); snd.play('bad'); return toast('ห้องนี้ปิดไปแล้ว เซิร์ฟเวอร์อาจเพิ่งเริ่มใหม่', 'bad'); }
@@ -109,7 +112,7 @@ async function onGame({ ev, view, local }) {
   const old = V, e = epoch, fresh = !old || !ev || ev.t === 'start' || ev.t === 'resume' || view.seq !== old.seq + 1 && view.seq !== old.seq;
   sending = false; const swap = local && session.humans > 1 && (!old || old.me !== view.me || ev?.t === 'start') && !view.over;
   if (fresh) {
-    dealing = !view.over; V = view; recvAt = performance.now(); if ($('dlg').open) $('dlg').close(); screen('game'); table.clear(); review = null; recapFor = null; $('vote').hidden = true; table.seats(view.me, view.players); table.setBoard(view.board); table.pad.userData.write(view.players, view.log); hud(); lastWord(view); layout(); table.fit(viewMode = 'play', 1100);
+    dealing = !view.over; V = view; recvAt = performance.now(); if ($('dlg').open) $('dlg').close(); screen('game'); table.clear(); review = null; recapFor = null; $('vote').hidden = true; table.seats(view.me, view.players); table.setBoard(view.board); table.pad.userData.write(view.players, view.log); hud(); lastWord(view); layout(); table.fit(viewMode = 'play', 1100); if(ui.real && !view.over) real.start();
     if (ev?.t === 'start') { const who = view.players[view.turn].name; toast(`จับเบี้ย: ${view.players.map((p, i) => `${p.name} ${view.draws[i] === '?' ? 'เบี้ยว่าง' : view.draws[i]}`).join(', ')}`); await sleep(500); toast(`${who} เริ่มก่อน`, 'big'); }
     if (e !== epoch) return; if (swap) await curtain(view); if (e !== epoch) return;
     view.players.forEach((p, i) => i !== view.me && table.fillOther(i, p.n)); lock(); await table.setRack(view.rack); dealing = false;
@@ -229,8 +232,10 @@ function ghost(e, t) { const g = $('ghost'); g.hidden = !e; if (!e) return; cons
 
 // ---------- เลือกสิ่งที่จะแสดง ----------
 const ui = { theme: 'cafe', skin: 'maple', follow: true, talk: true, speak: false, rack: true, word: true, scores: true, log: true, dock: true, big: false, bare: false }; try { Object.assign(ui, JSON.parse(mem.get('ui') || '{}')); } catch {}
+if(new URLSearchParams(location.search).get("preview")==="real") ui.real=true;
 let bigNow = false;
 function applyUi() {
+  if (ui.real) ui.rack=true;
   mem.set('ui', JSON.stringify(ui)); const c = document.body.classList; for (const k of ['word', 'scores', 'log', 'dock']) c.toggle('no-' + k, ui.bare || !ui[k]); c.toggle('no-rack', !ui.rack); c.toggle('bare', ui.bare);
   const e = document.querySelector('#tools [data-a=eye]'); e.innerHTML = ICON[ui.bare ? 'hide' : 'eye']; e.title = ui.bare ? 'แสดงเมนู' : 'แสดงหรือซ่อนเมนู'; e.setAttribute('aria-label', e.title);
   table.followOn = ui.follow; look();
@@ -239,7 +244,7 @@ function applyUi() {
 let lookNow = '';
 function look() { if (lookNow === ui.theme + ui.skin) return; lookNow = ui.theme + ui.skin; if (!THEMES[ui.theme]) ui.theme = 'cafe'; if (!SKINS[ui.skin]) ui.skin = 'maple'; const r = document.documentElement.style, S = SKINS[ui.skin]; S.css.forEach((c, i) => r.setProperty('--t' + (i + 1), c)); r.setProperty('--ti', S.ink); r.setProperty('--tb', S.blank); table.setTheme(ui.theme); table.setSkin(ui.skin); snd.setScene(THEMES[ui.theme].amb); }
 function themePanel() {
-  modal('ธีมและลายเบี้ย', `<h3>ฉาก</h3><div class="cards">${Object.entries(THEMES).map(([k, t]) => `<button data-th="${k}" aria-pressed="${ui.theme === k}"><i style="background:linear-gradient(${t.sw[2]},${t.sw[1]} 55%,${t.sw[0]} 56%)"></i>${t.name}</button>`).join('')}</div><h3>ลายเบี้ย</h3><div class="cards">${Object.entries(SKINS).map(([k, s]) => `<button data-sk="${k}" aria-pressed="${ui.skin === k}"><b style="background:linear-gradient(${s.css[0]},${s.css[1]});color:${s.ink};box-shadow:0 3px 0 ${s.css[2]}">A</b>${s.name}</button>`).join('')}</div><p class="small">เห็นเฉพาะเครื่องคุณ คนอื่นในห้องเลือกของตัวเองได้</p>`, d => d.querySelectorAll('[data-th],[data-sk]').forEach(b => on(b, () => { if (b.dataset.th) ui.theme = b.dataset.th; else ui.skin = b.dataset.sk; applyUi(); d.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', x.dataset.th === ui.theme || x.dataset.sk === ui.skin)); })));
+  modal('ธีมและลายเบี้ย', `<h3>โหมดภาพ</h3><div class="row"><button class="btn main" id="realToggle">${ui.real?'กลับฉากเดิม':'เปิดฉากสมจริง'}</button><a href="real/credits.txt" target="_blank" rel="noopener">เครดิตฉาก</a></div><p class="small">ใช้ WebGPU เมื่อเริ่มเกม · ใช้แป้นล่างและเบี้ยไม้ในฉากสมจริง</p><h3>ฉาก</h3><div class="cards">${Object.entries(THEMES).map(([k, t]) => `<button data-th="${k}" aria-pressed="${ui.theme === k}"><i style="background:linear-gradient(${t.sw[2]},${t.sw[1]} 55%,${t.sw[0]} 56%)"></i>${t.name}</button>`).join('')}</div><h3>ลายเบี้ย</h3><div class="cards">${Object.entries(SKINS).map(([k, s]) => `<button data-sk="${k}" aria-pressed="${ui.skin === k}"><b style="background:linear-gradient(${s.css[0]},${s.css[1]});color:${s.ink};box-shadow:0 3px 0 ${s.css[2]}">A</b>${s.name}</button>`).join('')}</div><p class="small">เห็นเฉพาะเครื่องคุณ คนอื่นในห้องเลือกของตัวเองได้</p>`, d => { on($('realToggle'),()=>{ui.real=!ui.real;applyUi();closeModal(); if(!ui.real) real.stop(); else if(document.body.dataset.screen==='game') real.start(); else toast('จะเปิดฉากสมจริงเมื่อเริ่มเกม');}); d.querySelectorAll('[data-th],[data-sk]').forEach(b => on(b, () => { if (b.dataset.th) ui.theme = b.dataset.th; else ui.skin = b.dataset.sk; applyUi(); d.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', x.dataset.th === ui.theme || x.dataset.sk === ui.skin)); })); });
 }
 const VIEW = [['rack', 'แป้นเบี้ยติดขอบล่าง', 'ปิดแล้วใช้แป้นไม้บนโต๊ะแทน'], ['word', 'การ์ดคำและคำแปล'], ['scores', 'คะแนนผู้เล่น'], ['log', 'บันทึกการเล่น'], ['dock', 'แถบปุ่ม', 'ปิดแล้วจะขึ้นมาเองเมื่อวางเบี้ย'], ['follow', 'กล้องซูมตามคำที่ลง'], ['talk', 'คำพูดของตัวละคร'], ['big', 'ช่องโบนัสแบบตัวเลขล้วน', 'มีกรอบ = คำ ไม่มีกรอบ = ตัว']];
 function viewPanel() {
@@ -264,7 +269,7 @@ const TOOLS = [['eye', 'eye', 'แสดงหรือซ่อนเมนู'
 $('tools').innerHTML = [...TOOLS, ['menu', 'list', 'เมนู', 'tMenu']].map(([a, i, t, c = '']) => `<button class="ico ${c}" data-a="${a}" title="${t}" aria-label="${t}">${ICON[i]}</button>`).join('');
 $('tools').addEventListener('click', e => { const a = e.target.closest('button')?.dataset.a; if (!a) return; snd.unlock(); snd.play('tap'); tool(a); });
 function menu() { modal('เมนู', `<div class="menu">${TOOLS.map(([a, i, t]) => `<button class="btn" data-a="${a}">${ICON[i]}<span>${t}</span></button>`).join('')}</div>`, d => d.querySelectorAll('[data-a]').forEach(b => on(b, () => { closeModal(); tool(b.dataset.a); }))); }
-function tool(a) { ({ menu, eye: viewPanel, theme: themePanel, end: askEnd, log: () => { if (ui.bare || !ui.log) { ui.log = true; ui.bare = false; applyUi(); } $('log').classList.toggle('open'); }, chat, cam: () => { viewMode = table.moved ? 'play' : { play: 'top', top: 'low', low: 'play' }[viewMode]; table.fit(viewMode); }, guide: () => modal('วิธีเล่น', guide()), sound, quit })[a](); }
+function tool(a) { if(a==='cam' && real.active) return real.camera(); ({ menu, eye: viewPanel, theme: themePanel, end: askEnd, log: () => { if (ui.bare || !ui.log) { ui.log = true; ui.bare = false; applyUi(); } $('log').classList.toggle('open'); }, chat, cam: () => { viewMode = table.moved ? 'play' : { play: 'top', top: 'low', low: 'play' }[viewMode]; table.fit(viewMode); }, guide: () => modal('วิธีเล่น', guide()), sound, quit })[a](); }
 function quit() {
   const loc = session instanceof Local; if (!V || V.over) return leaveNow();
   modal('ออกจากเกม?', loc ? '<p>เก็บเกมนี้ไว้เล่นต่อภายหลังได้</p><div class="row"><button class="btn main" id="keep">เก็บไว้เล่นต่อ</button><button class="btn" id="endNow">จบและสรุปผล</button><button class="btn warn" id="drop">ทิ้งเกมนี้</button></div>' : '<p>ถ้าออกตอนนี้จะถือว่ายอมแพ้ และกลับเข้าเกมนี้ไม่ได้</p><div class="row"><button class="btn" id="stay">เล่นต่อ</button><button class="btn main" id="endNow">ขอจบและสรุปผล</button><button class="btn warn" id="drop">ยอมแพ้และออก</button></div>', () => { if ($('keep')) on($('keep'), () => { session.suspend(); home(); }); if ($('stay')) on($('stay'), closeModal); on($('endNow'), () => { closeModal(); askEnd(); }); on($('drop'), leaveNow); });
@@ -306,7 +311,7 @@ function drawHints(moves) { $('hs').innerHTML = moves.length ? moves.map((m, i) 
 
 // ---------- จบเกม ----------
 const sideName = v => v.opts.team ? (v.over.winners.length > 2 ? TEAMS.join(' และ ') : TEAMS[v.over.winners[0] % 2]) : v.over.winners.map(i => v.players[i].name).join(' และ '), isTie = v => v.opts.team ? v.over.winners.length > 2 : v.over.winners.length > 1;
-async function ending(v) { // ฉากจบก่อน แล้วค่อยเปิดสรุปผล
+async function ending(v) { real.stop(); // ฉากจบก่อน แล้วค่อยเปิดสรุปผล
   const e = epoch, o = v.over, multi = session instanceof Local && session.humans > 1, won = o.winners.includes(v.me); bar(); $('vote').hidden = true; endShown = v.seq + sideName(v); snd.play(won || multi ? 'win' : 'lose');
   v.players.forEach((p, i) => { const w = o.winners.includes(i); table.mood(i, w ? 'happy' : 'sad', 5200); if (p.bot && Math.random() < .8) setTimeout(() => e === epoch && talk(i, line(p.char, w ? 'win' : 'lose')), 700 + i * 500); });
   document.body.classList.add('finale'); $('skip').hidden = false; let skip; const s = new Promise(r => skip = r); $('skip').onclick = () => { snd.play('tap'); skip(); };

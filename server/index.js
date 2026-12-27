@@ -10,7 +10,7 @@ import { makeDicts } from '../public/shared/engine.js';
 import { Lobby } from './rooms.js';
 
 const ROOT = fileURLToPath(new URL('../public/', import.meta.url));
-const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json' };
+const TYPE = { '.glb':'model/gltf-binary', '.hdr':'application/octet-stream', '.webp':'image/webp', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json' };
 
 function loadFiles(dir = ROOT, base = '/', map = new Map()) { // โหลดไฟล์เว็บทั้งหมดไว้ในหน่วยความจำ จึงไม่มีทางอ่านไฟล์นอกโฟลเดอร์ public
   for (const f of readdirSync(dir)) {
@@ -32,7 +32,7 @@ export function createServer({ times } = {}) {
     if (path === '/healthz') return res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     const f = files.get(path);
     if (!f || (req.method !== 'GET' && req.method !== 'HEAD')) return res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('ไม่พบหน้านี้');
-    const head = { 'content-type': f.type, etag: f.tag, 'cache-control': f.type === 'font/woff2' || path.startsWith('/vendor/') ? 'public, max-age=604800' : 'no-cache', 'x-app': 'cafe', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', vary: 'accept-encoding' };
+    const head = { 'content-type': f.type, etag: f.tag, 'cache-control': f.type === 'font/woff2' || path.startsWith('/vendor/') || path.startsWith('/real/a/') ? 'public, max-age=604800' : 'no-cache', 'x-app': 'cafe', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', vary: 'accept-encoding' };
     if (req.headers['if-none-match'] === f.tag) return res.writeHead(304, head).end();
     const gz = f.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
     if (gz) head['content-encoding'] = 'gzip';

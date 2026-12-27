@@ -65,7 +65,7 @@ export class Table {
     const active = this.tweens.length || this.finaleFx || this.others.some(o => o?.char?.userData.moving) || this.drag || this.confetti || this.camTween || this.home || now - this.busy < 350;
     if (!active && now - (this.prev ?? 0) < 30) return; // ภาพนิ่ง: วาดราว 30 ภาพ/วินาทีก็พอ ประหยัดแบต
     this.n = (this.n || 0) + 1; if (this.n === 12 || this.n === 150 && this.ratio < this.full) this.tune(true);
-    if (active && this.was) this.gauge(now, now - (this.prev ?? now)); this.was = active; this.prev = now; this.step(now, dt); this.r.render(this.s, this.cam);
+    if (active && this.was) this.gauge(now, now - (this.prev ?? now)); this.was = active; this.prev = now; this.step(now, dt); if (!this.realPoint) this.r.render(this.s, this.cam);
   }
   sharp() { const k = [this.ratio, this.W, this.H].join(); if (this.sized === k) return; this.sized = k; this.r.setPixelRatio(this.ratio); this.r.setSize(this.W, this.H, false); }
   // ความละเอียดตัดสินจากเวลาที่การ์ดจอใช้วาดจริง ไม่ใช่จำนวนภาพต่อวินาที
@@ -260,7 +260,7 @@ export class Table {
       if (ev.pi === me) { for (const t of ev.tiles) { const q = this.pending.get(t.i); if (q) { this.pending.delete(t.i); q.userData = { l: t.l, b: t.b, fly: q.userData.fly }; this.board.set(t.i, q); } } this.mark([]); }
       else {
         const o = this.others[ev.pi], all = []; cells.forEach(i => this.bump(i));
-        ev.tiles.slice().sort((a, b) => a.i - b.i).forEach((m, j) => { const t = o?.tiles.splice(Math.random() * o.tiles.length | 0, 1)[0] || this.make(' '); this.letter(t, m.l, m.b); this.board.set(m.i, t); all.push(this.fly(t, this.cellXf(m.i), { dur: PACE.fly, delay: j * PACE.tile, h: 3, spin: .5, sound: 'place' }).then(() => landed(m.i))); }); await Promise.all(all);
+        ev.tiles.slice().sort((a, b) => a.i - b.i).forEach((m, j) => { const t = o?.tiles.splice(Math.random() * o.tiles.length | 0, 1)[0] || this.make(' '); this.letter(t, m.l, m.b); this.board.set(m.i, t); this.realLand?.(m.i,t,j,ev.pi); all.push(this.fly(t, this.cellXf(m.i), { dur: PACE.fly, delay: j * PACE.tile, h: 3, spin: .5, sound: 'place' }).then(() => landed(m.i))); }); await Promise.all(all);
       }
       const seq = (ev.cells || ev.tiles.map(t => t.i)).slice().sort((a, b) => a - b), beat = ev.pi === me ? 170 : 95; if (ev.cells) this.mark([{ cells: ev.cells, color: '#ffd27a', pulse: true }]); seq.forEach((i, j) => { const t = this.board.get(i); if (t) this.tween(260, (_, k) => { if (!t.userData.fly) t.position.y = .1 + Math.sin(k * Math.PI) * .5; }, { delay: j * beat, start: () => { sfx('step', j); landed(i); } }); });
       await this.wait(seq.length * beat + 200); landed(-1); sfx(ev.bingo ? 'bingo' : 'score', ev.score); if (ev.bingo) this.burst(); this.float('+' + ev.score, seq.length > 1 && seq[1] - seq[0] >= N ? seq[0] : seq[seq.length >> 1], ev.bingo ? '#ffd27a' : '#ffb27a', ev.bingo ? 1.4 : 1); await this.wait(ev.bingo ? 1700 : 1100); this.mark([]); back();
@@ -274,12 +274,12 @@ export class Table {
   // ---------- เมาส์และนิ้ว ----------
   bindPointer() {
     const el = this.canvas, ray = new THREE.Raycaster(), pl = new THREE.Plane(Y, 0), hit = V(0, 0, 0);
-    const at = (e, y) => { ray.setFromCamera(new THREE.Vector2(e.clientX / this.W * 2 - 1, 1 - e.clientY / this.H * 2), this.cam); pl.constant = -y; return ray.ray.intersectPlane(pl, hit) ? hit.clone() : null; };
+    const at = (e, y) => { if (this.realPoint) return this.realPoint(e); ray.setFromCamera(new THREE.Vector2(e.clientX / this.W * 2 - 1, 1 - e.clientY / this.H * 2), this.cam); pl.constant = -y; return ray.ray.intersectPlane(pl, hit) ? hit.clone() : null; };
     const cell = p => { if (!p) return -1; const c = Math.round(p.x + 7), r = Math.round(p.z + 7); return c >= 0 && c < N && r >= 0 && r < N ? r * N + c : -1; };
     const scr = p => { const q = p.clone().project(this.cam); return [(q.x + 1) * this.W / 2, (1 - q.y) * this.H / 2]; };
-    const pick = e => { let best = null, bd = 1e9; const try1 = (t, r) => { const [x, y] = scr(t.position), d = Math.hypot(x - e.clientX, y - e.clientY), ex = t.position.clone().add(V(r, 0, 0)), [x2] = scr(ex), lim = Math.max(e.pointerType === 'touch' ? 20 : 8, Math.abs(x2 - x)); if (d < lim && d < bd) { bd = d; best = t; } }; if (!this.sticky) for (const t of this.slots) if (t) try1(t, this.rs * .68); for (const t of this.pending.values()) try1(t, .66); return best; };
+    const pick = e => { if (this.realPoint) return this.pending.get(cell(at(e,0))); let best = null, bd = 1e9; const try1 = (t, r) => { const [x, y] = scr(t.position), d = Math.hypot(x - e.clientX, y - e.clientY), ex = t.position.clone().add(V(r, 0, 0)), [x2] = scr(ex), lim = Math.max(e.pointerType === 'touch' ? 20 : 8, Math.abs(x2 - x)); if (d < lim && d < bd) { bd = d; best = t; } }; if (!this.sticky) for (const t of this.slots) if (t) try1(t, this.rs * .68); for (const t of this.pending.values()) try1(t, .66); return best; };
     const slotAt = p => THREE.MathUtils.clamp(Math.round(p.x / this.rs + (RACK - 1) / 2), 0, RACK - 1);
-    const target = e => { const g = at(e, .1); if (g && e.pointerType === 'touch') g.z -= this.drag?.lift || 0; return g; };
+    const target = e => { const g = at(e, .1); if (g && !this.realPoint && e.pointerType === 'touch') g.z -= this.drag?.lift || 0; return g; };
     const where = e => { const k = this.sticky ? this.hooks.slotAt(e) : -1, g = target(e); if (k >= 0 || !g) return { g, c: -1, k }; const c = cell(g); return { g, c, k: !this.sticky && c < 0 && g.z > 8.2 ? slotAt(g) : -1 }; };
     let down = null;
     this.grab = (e, t) => { this.busy = performance.now(); this.hooks.touch?.(); if (this.locked || !t) return false; down = { x: e.clientX, y: e.clientY, t: performance.now(), tile: t }; this.ctl.enabled = false; return true; };
@@ -291,7 +291,7 @@ export class Table {
       if (e.buttons) this.busy = performance.now(); if (!down?.tile) { if (!e.buttons && !this.locked && !this.home) el.style.cursor = pick(e) ? 'grab' : ''; return; }
       if (!this.drag) { if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) return; const t = down.tile, k = this.slots.indexOf(t); if (this.locked || k < 0 && ![...this.pending.values()].includes(t)) { down = null; this.ctl.enabled = true; return; } // เบี้ยถูกเก็บไประหว่างกดค้าง
         if (this.sel) this.select(null); if (k >= 0) this.slots[k] = null; for (const [c, q] of this.pending) if (q === t) { this.pending.delete(c); down.from = c; } if (down.from !== undefined) this.changed(); t.userData.fly = (t.userData.fly || 0) + 1; t.visible = true; if (this.sticky && k >= 0) { const g0 = at(e, 1.3); if (g0) t.position.copy(g0); t.quaternion.identity(); } this.drag = { tile: t, to: t.position.clone(), v: V(0, 0, 0), lift: this.portrait ? 1.5 : .6 }; el.style.cursor = 'grabbing'; sfx('pick'); }
-      const { g, c, k: over } = where(e); this.hooks.ghost(over >= 0 && this.sticky ? e : null, this.drag.tile.userData); if (!g) return; this.drag.to.set(g.x, 1.3, g.z); const ok = c >= 0 && !this.board.has(c) && !this.pending.has(c); this.ghost.visible = c >= 0; if (c >= 0) { const p = cellPos(c); this.ghost.position.set(p.x, this.board.has(c) || this.pending.has(c) ? .26 : .05, p.z); this.ghost.material.color.set(ok ? '#ffd9b0' : '#ff6b5e'); }
+      const { g, c, k: over } = where(e); this.hooks.ghost(this.realPoint || over >= 0 && this.sticky ? e : null, this.drag.tile.userData); if (!g) return; this.drag.to.set(g.x, 1.3, g.z); const ok = c >= 0 && !this.board.has(c) && !this.pending.has(c); this.ghost.visible = c >= 0; if (c >= 0) { const p = cellPos(c); this.ghost.position.set(p.x, this.board.has(c) || this.pending.has(c) ? .26 : .05, p.z); this.ghost.material.color.set(ok ? '#ffd9b0' : '#ff6b5e'); }
       if (over >= 0) { const k = over; if (this.slots[k]) { // เลื่อนเบี้ยอื่นหลบ
         const free = this.slots.indexOf(null), dir = free > k ? -1 : 1; for (let q = free; q !== k; q += dir) { const t = this.slots[q + dir]; this.slots[q] = t; if (t) { t.userData.slot = q; this.shift(t, q, { dur: 130, h: 0 }); } } this.slots[k] = null; } this.drag.tile.userData.slot = k; }
     }; el.addEventListener('pointermove', move);

@@ -142,6 +142,14 @@ export class Lobby {
   on_challenge(c) { this.act(c, (g, i) => g.challenge(i)); }
   on_accept(c) { this.act(c, (g, i) => g.accept(i)); }
   on_hint(c) { const res = this.act(c, (g, i) => g.hint(i)); if (res) c.send({ t: 'hint', moves: res.moves, left: res.left }); }
+  on_pose(c, m) {
+    const r=c.room, i=this.seat(c);
+    if (i<0 || !r?.game || !['wave','clap','thumb','wai','laugh','wow','look'].includes(m.kind)) return;
+    if (m.kind==='look' && (!Number.isInteger(m.target) || !r.seats[m.target])) return;
+    if (Date.now()-(c.lastPose||0)<600) return;
+    c.lastPose=Date.now();
+    r.seats.forEach((s,k)=>{if(k!==i) s.c?.send({t:'pose',i,kind:m.kind,target:m.kind==='look'?m.target:null});});
+  }
   on_chat(c, m) {
     const r = c.room, i = this.seat(c); if (i < 0) return;
     const text = Number.isInteger(m.n) ? CHATS[m.n] : String(m.text ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120);

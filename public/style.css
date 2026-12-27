@@ -115,3 +115,8 @@ dialog{width:min(560px,calc(100% - 24px));max-height:min(86dvh,760px);padding:0;
 table{width:100%;border-collapse:collapse;font-size:15px}th{font-weight:400;color:var(--dim);font-size:14px;text-align:right}th:first-child,td:first-child{text-align:left;overflow-wrap:anywhere}td{padding:9px 0 9px 6px;border-top:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}td strong{font:600 22px Mitr}tr.top td:first-child{color:var(--maple);font-weight:600}
 kbd{padding:1px 8px;border-radius:6px;background:#1f1318;border:1px solid var(--line);font:14px Mitr}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#realBar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:4px;border-radius:18px;background:#201511da;z-index:4;white-space:nowrap}
+#realBar>*{font:500 14px Mitr,sans-serif;color:#ffebce;background:#59402f;border:0;border-radius:14px;padding:6px 11px;max-width:32vw;cursor:pointer}
+#realBar>button:only-child{max-width:90vw}#realBar>*:hover{background:#805434}
+.finale #realBar{display:none}

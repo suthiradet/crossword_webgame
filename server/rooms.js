@@ -1,3 +1,4 @@
+import {cleanPortrait} from '../public/shared/club.js';
 // ห้องเล่นออนไลน์: เซิร์ฟเวอร์เป็นผู้ตัดสินทุกตา ผู้เล่นแต่ละคนได้รับเฉพาะข้อมูลที่ควรเห็น
 import { randomBytes, randomInt } from 'node:crypto';
 import { botAct } from '../public/shared/bot.js';
@@ -24,7 +25,7 @@ export class Lobby {
   err(c, err, more) { c.send({ t: 'err', err, ...more }); }
 
   on_hello(c, m) {
-    c.name = cleanName(m.name); c.char = cleanChar(m.char);
+    c.name = cleanName(m.name); c.char = cleanChar(m.char); c.portrait = cleanPortrait(m.portrait);
     c.token = /^[a-f0-9]{32}$/.test(m.token) ? m.token : randomBytes(16).toString('hex');
     c.send({ t: 'welcome', token: c.token });
     for (const r of this.rooms.values()) { // กลับเข้าที่นั่งเดิมเมื่อหลุด
@@ -33,7 +34,7 @@ export class Lobby {
     }
     if (m.room) this.on_join(c, { code: m.room });
   }
-  on_name(c, m) { c.name = cleanName(m.name); c.char = cleanChar(m.char); }
+  on_name(c, m) { c.name = cleanName(m.name); c.char = cleanChar(m.char); c.portrait = cleanPortrait(m.portrait); }
   on_create(c, m) {
     if (this.rooms.size >= MAX_ROOMS) return this.err(c, 'full');
     this.on_leave(c);
@@ -57,7 +58,7 @@ export class Lobby {
     this.on_create(c, { pub: true, quick: true, opts: { clock: 900 } });
   }
   sit(r, c) {
-    r.seats.push({ token: c.token, name: this.unique(r, c.name), bot: 0, char: c.char | 0, c, away: 0, miss: 0, again: false });
+    r.seats.push({ token: c.token, name: this.unique(r, c.name), bot: 0, char: c.char | 0, portrait: c.portrait, c, away: 0, miss: 0, again: false });
     c.room = r; r.touched = Date.now(); this.sync(r);
     if (r.quick && r.seats.length === r.size) this.start(r);
   }
@@ -178,7 +179,7 @@ export class Lobby {
   sync(r) {
     r.seats.forEach((s, i) => s.c?.send({
       t: 'room', code: r.code, me: i, host: r.host, opts: r.opts, quick: r.quick, size: r.size, playing: !!r.game,
-      seats: r.seats.map(s => ({ name: s.name, bot: s.bot, char: s.char | 0, on: !!(s.bot || s.c), again: s.again, gone: !!s.gone })),
+      seats: r.seats.map(s => ({ name: s.name, bot: s.bot, char: s.char | 0, portrait: s.portrait, on: !!(s.bot || s.c), again: s.again, gone: !!s.gone })),
     }));
   }
   push(r, ev, only) { if (r.game) r.seats.forEach((s, i) => { if (s.c && (!only || s === only)) s.c.send({ t: 'game', ev, view: r.game.view(i) }); }); }

@@ -1,3 +1,4 @@
+import {getClubProfile, displayFace} from './club.js';
 // หน้าจอทั้งหมดและตัวเชื่อมระหว่างฉาก 3 มิติกับกติกา
 import { RealMode } from './real-mode.js';
 const real = new RealMode(() => table, () => V, m => { if (session===online) online.send(m); }, toast, ()=>{ui.real=false;applyUi();});
@@ -25,6 +26,15 @@ const screen = s => { document.body.dataset.screen = s; if(s!=='game') real.stop
 const myTurn = () => V && !V.over && !dealing && V.turn === V.me && !$('curtain').offsetParent;
 
 // ---------- โหลด ----------
+let clubPortrait = null, clubName = '';
+getClubProfile((name, pic) => {
+  if (session) return;
+  clubName = name;
+  clubPortrait = pic;
+  $('name').value = name;
+  $('clubBadge').innerHTML = displayFace(myChar,pic) + ' TableClub';
+  $('clubBadge').hidden = false;
+});
 async function boot() {
   const bar = p => $('loadBar').style.width = p * 100 + '%'; let got = 0; const total = 830000;
   const load = async f => { const r = await fetch('shared/' + f); if (!r.ok) throw new Error(f); if (!r.body) return r.text(); const rd = r.body.getReader(), parts = []; for (;;) { const { done, value: v } = await rd.read(); if (done) break; parts.push(v); got += v.length; bar(Math.min(.9, got / total)); } return new Blob(parts).text(); };
@@ -34,7 +44,7 @@ async function boot() {
     table = new Table($('table'), { pending: onPending, blank: pickBlank, touch: snd.unlock, rack: drawRack, slotPos, slotAt, ghost }); applyUi();
   } catch (e) { console.error(e); $('loadText').textContent = /webgl/i.test(e.message) ? 'เบราว์เซอร์นี้เปิดภาพ 3 มิติไม่ได้ ลองเปิดการเร่งด้วยฮาร์ดแวร์ หรือใช้ Chrome, Edge, Safari รุ่นใหม่' : 'โหลดเกมไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วรีเฟรชหน้านี้'; return; }
   bar(1); window.__cafe = { table, get view() { return V; }, get session() { return session; }, dicts, evaluate };
-  online = new Online(onMsg, netState); online.char = myChar; drawChars(); $('name').value = mem.get('name') || ''; home(true);
+  online = new Online(onMsg, netState); online.char = myChar; drawChars(); $('name').value = clubName || mem.get('name') || ''; home(true);
   fetch('shared/thai.txt').then(r => r.ok ? r.text() : Promise.reject(r.status)).then(t => { thai = new Thai(t); if (V) hud(); }).catch(e => console.error('โหลดคำแปลไม่ได้', e));
   document.fonts.ready.then(() => table.dirty = true); setInterval(tick, 250);
 }
@@ -42,7 +52,7 @@ async function boot() {
 // ---------- หน้าแรก ----------
 let myChar = cleanChar(Number(mem.get('char') ?? Math.floor(Math.random() * CHARS.length)));
 function drawChars() { $('chars').innerHTML = CHARS.map((c, i) => `<button type="button" role="radio" aria-checked="${i === myChar}" data-c="${i}" title="${c.name}" aria-label="${c.name}">${avatar(i)}</button>`).join(''); $('chars').querySelectorAll('button').forEach(b => on(b, () => { myChar = +b.dataset.c; mem.set('char', String(myChar)); online.char = myChar; drawChars(); })); }
-const nameNow = () => { const n = cleanName($('name').value); mem.set('name', $('name').value.trim() ? n : null); return n; };
+const nameNow = () => { const n = cleanName($('name').value); if (!clubName) mem.set('name', $('name').value.trim() ? n : null); return n; };
 const linkRoom = () => (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 const setUrl = code => { try { history.replaceState(null, '', code ? '?room=' + code : location.pathname); } catch {} };
 function home(first) {
@@ -57,7 +67,7 @@ function netState(s) {
   $('net').hidden = !(s === 'lost' && session === online && online.room); const t = { connecting: 'กำลังเชื่อมต่อ ถ้าเซิร์ฟเวอร์หลับอยู่อาจใช้เวลาราว 1 นาที', on: '', lost: 'กำลังลองเชื่อมต่อใหม่…', off: 'หน้านี้เล่นออนไลน์ไม่ได้ เพราะไม่ได้เปิดผ่านเซิร์ฟเวอร์เกม ยังเล่นกับบอทและผลัดกันเล่นได้' }[s]; $('netState').textContent = t;
   if (s === 'off' && session === online) session = null;
 }
-function goOnline(m) { session = online; online.retry(); online.connect(nameNow()); online.send({ t: 'name', name: nameNow(), char: myChar }); online.send(m); }
+function goOnline(m) { session = online; online.retry(); online.connect(nameNow()); online.send({ t: 'name', name: nameNow(), portrait: clubPortrait, char: myChar }); online.send(m); }
 
 const optsForm = (o, dis = '') => {
   const f = (name, legend, list, note = '') => `<fieldset><legend>${legend}</legend>${list.map(([v, t]) => `<label><input type="radio" name="${name}" value="${v}" ${String(o[name]) === String(v) ? 'checked' : ''} ${dis}><span>${t}</span></label>`).join('')}</fieldset>${note}`;
@@ -71,12 +81,12 @@ function setupBot() {
   const o = { n: 1, level: 2, mode: 'auto', clock: 0, hints: 5, team: false, ...JSON.parse(mem.get('bot') || '{}') };
   modal('เล่นกับบอท', `<div class="opts"><fieldset><legend>จำนวนบอท</legend>${[1, 2, 3].map(n => `<label><input type="radio" name="n" value="${n}" ${o.n === n ? 'checked' : ''}><span>${n} ตัว</span></label>`).join('')}</fieldset><fieldset><legend>ความเก่ง</legend>${[1, 2, 3].map(n => `<label><input type="radio" name="level" value="${n}" ${o.level === n ? 'checked' : ''}><span>${LEVELS[n]}</span></label>`).join('')}</fieldset></div>${optsForm(o)}<button class="btn main wide" id="ok">เริ่มเกม</button>`, d => {
     const pair = () => { const team = d.querySelector('[name=team]:checked').value === 'true'; d.querySelectorAll('[name=n]').forEach(r => { r.disabled = team && r.value !== '3'; if (team && r.value === '3') r.checked = true; }); }; d.addEventListener('change', pair); pair();
-    noteFix(d); on($('ok'), () => { const n = +d.querySelector('[name=n]:checked').value, level = +d.querySelector('[name=level]:checked').value, opts = readOpts(d); mem.set('bot', JSON.stringify({ n, level, ...opts })); closeModal(); runLocal([{ name: nameNow() === 'ผู้เล่น' ? 'คุณ' : nameNow(), bot: 0, char: myChar }, ...BOT_NAMES.map((name, char) => ({ name, char, bot: level })).filter(b => b.char !== myChar).sort(() => Math.random() - .5).slice(0, n)], opts); });
+    noteFix(d); on($('ok'), () => { const n = +d.querySelector('[name=n]:checked').value, level = +d.querySelector('[name=level]:checked').value, opts = readOpts(d); mem.set('bot', JSON.stringify({ n, level, ...opts })); closeModal(); runLocal([{ name: nameNow() === 'ผู้เล่น' ? 'คุณ' : nameNow(), bot: 0, portrait: clubPortrait, char: myChar }, ...BOT_NAMES.map((name, char) => ({ name, char, bot: level })).filter(b => b.char !== myChar).sort(() => Math.random() - .5).slice(0, n)], opts); });
   });
 }
 function setupLocal() {
   modal('ผลัดกันเล่นเครื่องเดียว', `<div class="pane" id="names">${[1, 2, 3, 4].map(i => `<label class="field" for="p${i}">ผู้เล่น ${i}${i > 2 ? ' (ไม่บังคับ)' : ''}<input id="p${i}" maxlength="16" value="${i === 1 ? esc($('name').value) : ''}" placeholder="${i > 2 ? 'เว้นว่างไว้ถ้าไม่มี' : 'ผู้เล่น ' + i}"></label>`).join('')}</div>${optsForm({ mode: 'auto', clock: 0, hints: 3, team: false })}<button class="btn main wide" id="ok">เริ่มเกม</button>`, d => {
-    noteFix(d); on($('ok'), () => { const names = [1, 2, 3, 4].map(i => $('p' + i).value.trim() || (i < 3 ? 'ผู้เล่น ' + i : '')).filter(Boolean).map(cleanName), seen = {}; const seats = names.map(n => ({ name: seen[n] ? `${n.slice(0, 13)} ${++seen[n]}` : (seen[n] = 1, n), bot: 0, char: (myChar + Object.keys(seen).length - 1) % CHARS.length })), o = readOpts(d); if (o.team && seats.length !== 4) return toast('แบบทีมต้องใส่ชื่อครบ 4 คน', 'bad'); closeModal(); runLocal(seats, o); });
+    noteFix(d); on($('ok'), () => { const names = [1, 2, 3, 4].map(i => $('p' + i).value.trim() || (i < 3 ? 'ผู้เล่น ' + i : '')).filter(Boolean).map(cleanName), seen = {}; const seats = names.map(n => ({ name: seen[n] ? `${n.slice(0, 13)} ${++seen[n]}` : (seen[n] = 1, n), bot: 0, portrait: Object.keys(seen).length===1 ? clubPortrait : null, char: (myChar + Object.keys(seen).length - 1) % CHARS.length })), o = readOpts(d); if (o.team && seats.length !== 4) return toast('แบบทีมต้องใส่ชื่อครบ 4 คน', 'bad'); closeModal(); runLocal(seats, o); });
   });
 }
 function runLocal(seats, opts, saved) { epoch++; dealing = false; session = new Local(onMsg, dicts, seats, opts, saved); session.busy = () => pendingMsgs > 1; session.held = () => pendingMsgs > 0; V = null; saved ? session.push({ t: 'resume' }) : session.start(); }
@@ -86,7 +96,7 @@ function drawLobby() {
   const r = room, host = r.me === r.host, L = $('lobby'), url = location.origin + location.pathname + '?room=' + r.code;
   L.innerHTML = r.quick ? `<h2>กำลังหาคู่เล่น</h2><p>เปิดหน้านี้ไว้ เกมจะเริ่มทันทีเมื่อมีคนเข้ามา</p><button class="btn" id="lbLeave">ยกเลิก</button>` : `<h2>ห้องของ${host ? 'คุณ' : ' ' + esc(r.seats[r.host]?.name ?? '')}</h2>
 <div class="codebox"><b>${esc(r.code)}</b><button class="btn" id="lbCopy">คัดลอกลิงก์</button></div>
-<ul class="seats">${r.seats.map((s, i) => `<li>${avatar(s.char)}<i class="${s.on ? 'on' : ''}"></i><span>${esc(s.name)}${i === r.me ? ' (คุณ)' : ''} <small>${r.opts.team ? `<em class="tm t${i % 2}">${TEAMS[i % 2]}</em> ` : ''}${s.bot ? 'บอท' + LEVELS[s.bot] : i === r.host ? 'เจ้าของห้อง' : s.on ? '' : 'หลุดการเชื่อมต่อ'}</small></span>${host && r.opts.team && r.seats.length > 1 ? `<button data-swap="${i}" aria-label="สลับทีมของ ${esc(s.name)}">สลับทีม</button>` : ''}${host && i !== r.me ? `<button data-kick="${i}" aria-label="นำ ${esc(s.name)} ออก">เอาออก</button>` : ''}</li>`).join('')}${r.seats.length < r.size ? `<li class="free">ยังว่างอีก ${r.size - r.seats.length} ที่</li>` : ''}</ul>
+<ul class="seats">${r.seats.map((s, i) => `<li>${displayFace(s.char,s.portrait)}<i class="${s.on ? 'on' : ''}"></i><span>${esc(s.name)}${i === r.me ? ' (คุณ)' : ''} <small>${r.opts.team ? `<em class="tm t${i % 2}">${TEAMS[i % 2]}</em> ` : ''}${s.bot ? 'บอท' + LEVELS[s.bot] : i === r.host ? 'เจ้าของห้อง' : s.on ? '' : 'หลุดการเชื่อมต่อ'}</small></span>${host && r.opts.team && r.seats.length > 1 ? `<button data-swap="${i}" aria-label="สลับทีมของ ${esc(s.name)}">สลับทีม</button>` : ''}${host && i !== r.me ? `<button data-kick="${i}" aria-label="นำ ${esc(s.name)} ออก">เอาออก</button>` : ''}</li>`).join('')}${r.seats.length < r.size ? `<li class="free">ยังว่างอีก ${r.size - r.seats.length} ที่</li>` : ''}</ul>
 ${host && r.seats.length < r.size ? `<div class="row"><button class="btn" data-bot="1">+ บอทง่าย</button><button class="btn" data-bot="2">+ บอทกลาง</button><button class="btn" data-bot="3">+ บอทเก่ง</button></div>` : ''}
 ${optsForm(r.opts, host ? '' : 'disabled')}
 ${host ? `<button class="btn main wide" id="lbStart" ${r.seats.length < 2 || r.opts.team && r.seats.length < 4 ? 'disabled' : ''}>${r.opts.team && r.seats.length < 4 ? 'แบบทีมต้องครบ 4 ที่ เพิ่มบอทได้' : r.seats.length < 2 ? 'รอเพื่อนเข้าห้อง' : 'เริ่มเกม'}</button>` : '<p class="small">รอเจ้าของห้องเริ่มเกม</p>'}<button class="btn" id="lbLeave">ออกจากห้อง</button>`;
@@ -183,12 +193,12 @@ const shown = [], gloss = w => { const l = thai?.look(w); return l ? `<small>${e
 function hud() {
   if (!V || document.body.dataset.screen !== 'game') return; const box = $('scores'); box.className = 'n' + V.players.length;
   const mate = V.mate && !V.over ? V.mate : null; if (V.opts.team) return hudTeam(box, mate);
-  box.innerHTML = V.players.map((p, i) => `<div class="pc ${i === V.turn && !V.over ? 'now' : ''} ${p.left || p.timeup ? 'out' : ''}" data-i="${i}">${avatar(p.char)}<i class="${p.bot || !room || session !== online || room.seats[i]?.on ? 'on' : ''}"></i><b>${esc(p.name)}</b><strong class="num">${p.score}</strong><small><span class="x">${p.left ? 'ออกแล้ว' : p.timeup ? 'หมดเวลา' : i === V.me && session === online ? 'คุณ' : p.bot ? 'บอท' + LEVELS[p.bot] : ''}</span><span class="t num"></span></small></div>`).join('');
+  box.innerHTML = V.players.map((p, i) => `<div class="pc ${i === V.turn && !V.over ? 'now' : ''} ${p.left || p.timeup ? 'out' : ''}" data-i="${i}">${displayFace(p.char,session===online?room?.seats[i]?.portrait:session?.seats?.[i]?.portrait)}<i class="${p.bot || !room || session !== online || room.seats[i]?.on ? 'on' : ''}"></i><b>${esc(p.name)}</b><strong class="num">${p.score}</strong><small><span class="x">${p.left ? 'ออกแล้ว' : p.timeup ? 'หมดเวลา' : i === V.me && session === online ? 'คุณ' : p.bot ? 'บอท' + LEVELS[p.bot] : ''}</span><span class="t num"></span></small></div>`).join('');
   hudRest(box);
 }
 function hudTeam(box, mate) { // การ์ดละทีม รวมคะแนนสองคน
   box.className = 'teams'; const on = i => V.players[i].bot || !room || session !== online || room.seats[i]?.on;
-  box.innerHTML = [0, 1].map(t => { const ids = [t, t + 2], sum = ids.reduce((s, i) => s + V.players[i].score, 0), mine = V.me % 2 === t; return `<div class="pc tc t${t} ${!V.over && ids.includes(V.turn) ? 'now' : ''}"><b>${TEAMS[t]}${mine ? ' (คุณ)' : ''}</b><strong class="num" data-v="${sum}">${sum}</strong>${ids.map(i => { const p = V.players[i]; return `<div class="mb ${i === V.turn && !V.over ? 'go' : ''} ${p.left || p.timeup ? 'out' : ''}" data-i="${i}">${avatar(p.char)}<i class="${on(i) ? 'on' : ''}"></i><span>${esc(p.name)}</span><span class="t num"></span>${mate?.i === i ? `<span class="mr" aria-label="เบี้ยของเพื่อนร่วมทีม">${mate.rack.map(l => l === '?' ? '□' : l).join(' ')}</span>` : ''}</div>`; }).join('')}</div>`; }).join(''); hudRest(box);
+  box.innerHTML = [0, 1].map(t => { const ids = [t, t + 2], sum = ids.reduce((s, i) => s + V.players[i].score, 0), mine = V.me % 2 === t; return `<div class="pc tc t${t} ${!V.over && ids.includes(V.turn) ? 'now' : ''}"><b>${TEAMS[t]}${mine ? ' (คุณ)' : ''}</b><strong class="num" data-v="${sum}">${sum}</strong>${ids.map(i => { const p = V.players[i]; return `<div class="mb ${i === V.turn && !V.over ? 'go' : ''} ${p.left || p.timeup ? 'out' : ''}" data-i="${i}">${displayFace(p.char,session===online?room?.seats[i]?.portrait:session?.seats?.[i]?.portrait)}<i class="${on(i) ? 'on' : ''}"></i><span>${esc(p.name)}</span><span class="t num"></span>${mate?.i === i ? `<span class="mr" aria-label="เบี้ยของเพื่อนร่วมทีม">${mate.rack.map(l => l === '?' ? '□' : l).join(' ')}</span>` : ''}</div>`; }).join('')}</div>`; }).join(''); hudRest(box);
 }
 function hudRest(box) {
   box.querySelectorAll('strong').forEach((el, i) => { const a = shown[i] ?? 0, b = V.opts.team ? +el.dataset.v : V.players[i].score; shown[i] = b; if (a === b) return; const t0 = performance.now(); const f = t => { const k = Math.min(1, (t - t0) / 650); el.textContent = Math.round(a + (b - a) * k); if (k < 1 && el.isConnected) requestAnimationFrame(f); }; requestAnimationFrame(f); });
@@ -331,7 +341,7 @@ function finish(v, tab = 'score') {
 }
 function scorePane(v, box) {
   const o = v.over, rest = o.rows.some(r => r.plus || r.minus), P = v.players, order = P.map((_, i) => i).sort((a, b) => v.opts.team ? (o.winners.includes(b) - o.winners.includes(a)) || a % 2 - b % 2 || a - b : P[a].left - P[b].left || P[b].score - P[a].score);
-  box.innerHTML = `<p>${{ out: `${esc(P[o.out]?.name ?? '')} ใช้เบี้ยหมดแป้น`, stall: 'ไม่มีใครลงคำติดต่อกันจนครบกำหนด', left: 'ผู้เล่นอีกฝ่ายออกจากเกม', agreed: 'ตกลงจบเกมก่อน นับคะแนนตามที่ทำได้ ไม่หักเบี้ยที่เหลือ', time: 'ทุกคนหมดเวลา แต่ละคนถูกหักคะแนนตามเบี้ยที่เหลือของตัวเอง' }[o.reason]}</p>${v.opts.team ? `<div class="vs">${[0, 1].map(t => `<div class="t${t} ${o.winners.includes(t) || o.winners.includes(t + 2) ? 'top' : ''}">${TEAMS[t]}<strong class="num">${P[t].score + P[t + 2].score}</strong></div>`).join('')}</div>` : ''}<table><thead><tr><th>ผู้เล่น</th><th>ในเกม</th>${rest ? '<th>เบี้ยเหลือ</th>' : ''}<th>รวม</th></tr></thead><tbody>${order.map(i => { const r = o.rows[i], p = P[i], d = r.plus - r.minus; return `<tr class="${o.winners.includes(i) ? 'top' : ''}"><td><span class="nm">${avatar(p.char)}${esc(p.name)}${p.left ? ' (ออก)' : p.timeup ? ' (หมดเวลา)' : ''}</span></td><td>${r.before}</td>${rest ? `<td>${d > 0 ? '+' + d : d}</td>` : ''}<td><strong>${p.score}</strong></td></tr>`; }).join('')}</tbody></table>${order.filter(i => P[i].best).map(i => `<p class="small">คำที่ดีที่สุดของ ${esc(P[i].name)}: ${esc(P[i].best.w)} ${P[i].best.s} คะแนน</p>`).join('')}`;
+  box.innerHTML = `<p>${{ out: `${esc(P[o.out]?.name ?? '')} ใช้เบี้ยหมดแป้น`, stall: 'ไม่มีใครลงคำติดต่อกันจนครบกำหนด', left: 'ผู้เล่นอีกฝ่ายออกจากเกม', agreed: 'ตกลงจบเกมก่อน นับคะแนนตามที่ทำได้ ไม่หักเบี้ยที่เหลือ', time: 'ทุกคนหมดเวลา แต่ละคนถูกหักคะแนนตามเบี้ยที่เหลือของตัวเอง' }[o.reason]}</p>${v.opts.team ? `<div class="vs">${[0, 1].map(t => `<div class="t${t} ${o.winners.includes(t) || o.winners.includes(t + 2) ? 'top' : ''}">${TEAMS[t]}<strong class="num">${P[t].score + P[t + 2].score}</strong></div>`).join('')}</div>` : ''}<table><thead><tr><th>ผู้เล่น</th><th>ในเกม</th>${rest ? '<th>เบี้ยเหลือ</th>' : ''}<th>รวม</th></tr></thead><tbody>${order.map(i => { const r = o.rows[i], p = P[i], d = r.plus - r.minus; return `<tr class="${o.winners.includes(i) ? 'top' : ''}"><td><span class="nm">${displayFace(p.char,session===online?room?.seats[i]?.portrait:session?.seats?.[i]?.portrait)}${esc(p.name)}${p.left ? ' (ออก)' : p.timeup ? ' (หมดเวลา)' : ''}</span></td><td>${r.before}</td>${rest ? `<td>${d > 0 ? '+' + d : d}</td>` : ''}<td><strong>${p.score}</strong></td></tr>`; }).join('')}</tbody></table>${order.filter(i => P[i].best).map(i => `<p class="small">คำที่ดีที่สุดของ ${esc(P[i].name)}: ${esc(P[i].best.w)} ${P[i].best.s} คะแนน</p>`).join('')}`;
 }
 async function recapPane(v, box) {
   if (recapFor !== v) { box.innerHTML = '<p>กำลังทบทวนทุกตา…</p><div class="track"><i id="rcBar"></i></div>'; const data = await analyse(v, dicts, p => { const b = $('rcBar'); if (b) b.style.width = p * 100 + '%'; }); recapFor = v; recapData = data; }

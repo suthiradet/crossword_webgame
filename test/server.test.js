@@ -76,3 +76,15 @@ test('หมดเวลาออนไลน์: ข้ามคนที่ห
   for (let k = 0; k < 3; k++) { const i = g.turn; order.push(i); g.players[i].used = 600e3; const m = await a.next('game', m => m.ev?.t === 'time'); assert.equal(m.ev.pi, i); if (k < 2) { assert.ok(!m.view.over); assert.ok(!order.includes(m.view.turn)); if (i < 2) { const c = [a, b][i]; c.send({ t: 'pass' }); assert.equal((await c.next('err')).err, 'turn'); } } else assert.equal(m.view.over.reason, 'time'); }
   s.stop();
 });
+test('TableClub shares only supported portraits with room members',async t=>{
+  const s=await up(); t.after(()=>s.stop());
+  const a=await join(s.port,'Guest'), b=await join(s.port,'Bob',{portrait:'https://invalid.test/image'});
+  a.send({t:'name',name:'มะลิ',portrait:0});
+  a.send({t:'create',opts:{clock:900}});
+  const {code}=await a.next('room');
+  b.send({t:'join',code});
+  const {seats}=await b.next('room');
+  assert.equal(seats[0].name,'มะลิ');
+  assert.equal(seats[0].portrait,0);
+  assert.equal(seats[1].portrait,null);
+});
